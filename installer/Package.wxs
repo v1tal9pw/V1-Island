@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+    <Package Name="V1 Island" Manufacturer="V1 Island" Language="1049" Version="1.0.11" Scope="perUser"
+             UpgradeCode="b6d84fb3-a55f-448e-98bf-a3fa7f54e594">
+        <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия V1 Island." AllowSameVersionUpgrades="yes"/>
+        <Launch Condition="Installed OR (VersionNT64 AND WINDOWSBUILD &gt;= 22000)" Message="Требуется Windows 11 x64."/>
+        <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+        <Property Id="ARPNOMODIFY" Value="1"/>
+        <Property Id="INSTALLFOLDER" Secure="yes">
+            <RegistrySearch Id="PreviousInstallPath" Root="HKCU" Key="Software\V1Island\Installer" Name="Path"
+                            Type="raw" Bitness="always64"/>
+        </Property>
+        <Property Id="WINDOWSBUILD" Secure="yes">
+            <RegistrySearch Id="CurrentBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                            Name="CurrentBuildNumber" Type="raw" Bitness="always64"/>
+        </Property>
+        <StandardDirectory Id="LocalAppDataFolder">
+            <Directory Id="ProgramsFolder" Name="Programs">
+                <Directory Id="INSTALLFOLDER" Name="V1 Island">
+                    <Component Id="AppFiles" Guid="cbe5adc5-cfab-46d4-bcf2-d6b0bd98624e">
+                        <File Id="AppExe" Source="$(var.AppExe)"/>
+                        <File Id="ThirdPartyNotices" Source="$(var.Notices)"/>
+                        <RemoveFolder Id="RemoveAppDir" On="uninstall"/>
+                        <RegistryValue Root="HKCU" Key="Software\V1Island\Installer" Name="Path" Value="[INSTALLFOLDER]" Type="string" KeyPath="yes"/>
+                    </Component>
+                </Directory>
+            </Directory>
+        </StandardDirectory>
+        <StandardDirectory Id="ProgramMenuFolder">
+            <Component Id="MenuShortcut" Guid="a756f91d-03c3-45a3-b817-503fae503540">
+                <Shortcut Id="OpenIsland" Name="V1 Island" Description="Открыть V1 Island" Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER"/>
+                <RegistryValue Root="HKCU" Key="Software\V1Island\Installer" Name="Shortcut" Value="1" Type="integer" KeyPath="yes"/>
+            </Component>
+        </StandardDirectory>
+        <Feature Id="Main" Title="V1 Island" Level="1">
+            <ComponentRef Id="AppFiles"/>
+            <ComponentRef Id="MenuShortcut"/>
+        </Feature>
+    </Package>
+</Wix>

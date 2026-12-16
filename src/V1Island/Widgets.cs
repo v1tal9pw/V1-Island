@@ -1,0 +1,204 @@
+using System.Windows.Automation;
+
+namespace V1Island;
+
+internal sealed partial class IslandWindow
+{
+    private FrameworkElement QuickNote()
+    {
+        const string hint = "Быстрая заметка, Enter — добавить";
+        var entry = Ui.Entry(hint, text =>
+        {
+            store.AddNote(text);
+            noteIndex = store.Notes().Count - 1;
+            Feedback("Заметка сохранена");
+        }, 4000);
+        return Ui.Hint(entry, hint);
+    }
+
+    private FrameworkElement NotesSummary()
+    {
+        var count = Ui.Text($"Заметки · {store.Notes().Count}", 13, true);
+        var open = Ui.Button("Открыть заметки и задачи", () => Open(Page.Notes), Glyph.Note);
+        return Ui.Card(Ui.Stack(Ui.Split(count, open).WithMargin(new Thickness(0, 0, 0, 6)), QuickNote()));
+    }
+
+    private FrameworkElement NotesView()
+    {
+        var notesTab = Ui.Button("Заметки", () => { tasksSelected = false; Open(Page.Notes); });
+        var tasksTab = Ui.Button("Задачи", () => { tasksSelected = true; Open(Page.Notes); });
+        Ui.Primary(tasksSelected ? tasksTab : notesTab);
+        return Ui.Stack(Ui.Row(notesTab, tasksTab), tasksSelected ? TaskEditor() : NoteEditor());
+    }
+
+    private FrameworkElement NoteEditor()
+    {
+        var notes = store.Notes();
+        var add = Ui.Button("Новая заметка", () =>
+        {
+            store.AddNote("");
+            noteIndex = store.Notes().Count - 1;
+            Open(Page.Notes);
+            Dispatcher.BeginInvoke(() => noteEditor?.Focus(), DispatcherPriority.Input);
+        });
+        if (notes.Count == 0) return Ui.Card(Ui.Stack(Ui.Text("Здесь будут ваши заметки", 13, quiet: true), Ui.Row(add)));
+        noteIndex = Math.Clamp(noteIndex, 0, notes.Count - 1);
+        var note = notes[noteIndex];
+        var previous = Ui.Button("Предыдущая заметка", () => { --noteIndex; Open(Page.Notes); }, Glyph.Previous);
+        var next = Ui.Button("Следующая заметка", () => { ++noteIndex; Open(Page.Notes); }, Glyph.Next);
+        previous.IsEnabled = noteIndex > 0;
+        next.IsEnabled = noteIndex < notes.Count - 1;
+        var count = Ui.Text($"{noteIndex + 1} / {notes.Count}", 12, true);
+        var editor = new TextBox { Text = note.Text, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, Height = 145, MaxLength = 4000,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 5, 0, 8) };
+        AutomationProperties.SetName(editor, "Текст заметки");
+        noteEditor = editor;
+        editor.TextChanged += (_, _) => store.SaveNote(note.Id, editor.Text);
+        string[] labels = ["Без метки", "Голубая", "Зелёная", "Оранжевая", "Розовая"];
+        Brush[] colors = [Ui.Line, Ui.Solid(220, 69, 160, 255), Ui.Solid(220, 63, 225, 175), Ui.Solid(220, 255, 164, 74), Ui.Solid(220, 239, 124, 188)];
+        editor.BorderBrush = colors[Math.Clamp(note.Color, 0, colors.Length - 1)];
+        var tag = Ui.Menu(labels[Math.Clamp(note.Color, 0, labels.Length - 1)], labels.Select((label, color) =>
+            (label, (Action)(() => { store.ColorNote(note.Id, color); Open(Page.Notes); }))));
+        var delete = Ui.Button("Удалить", () =>
+        {
+            if (MessageBox.Show(this, "Удалить эту заметку?", Native.Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            store.DeleteNote(note.Id);
+            Open(Page.Notes);
+        });
+        return Ui.Card(Ui.Stack(Ui.Row(previous, count, next, add), editor, Ui.Row(tag, delete)));
+    }
+
+    private TextBox? noteEditor;
+    private FrameworkElement TaskEditor()
+    {
+        var content = Ui.Stack();
+        const string hint = "Новая задача, Enter — добавить";
+        var entry = Ui.Entry(hint, text =>
+        {
+            store.AddTask(text);
+            Open(Page.Notes);
+        });
+        content.Children.Add(Ui.Hint(entry, hint).WithMargin(new Thickness(0, 0, 0, 9)));
+
+        var tasks = store.Tasks();
+        if (tasks.Count == 0) content.Children.Add(Ui.Text("Список задач пуст", 13, quiet: true));
+        for (int i = 0; i < tasks.Count; ++i)
+        {
+            var task = tasks[i];
+            int index = i;
+            var toggle = Ui.Check(task.Text, task.Done, done => store.SetDone(task.Id, done));
+            if (toggle.Content is TextBlock title) title.TextWrapping = TextWrapping.Wrap;
+            string[] priorities = ["Обычный", "Средний", "Высокий"];
+            var priority = Ui.Menu(priorities[task.Priority], priorities.Select((p, level) =>
+                (p, (Action)(() => { store.SetPriority(task.Id, level); Open(Page.Notes); }))));
+            var order = Ui.Menu("Порядок", Choices());
+            IEnumerable<(string, Action)> Choices()
+            {
+                if (index > 0) yield return ("Поднять", () => { store.Swap(task, tasks[index - 1]); Open(Page.Notes); });
+                if (index + 1 < tasks.Count) yield return ("Опустить", () => { store.Swap(task, tasks[index + 1]); Open(Page.Notes); });
+            }
+            order.IsEnabled = tasks.Count > 1;
+            content.Children.Add(Ui.Card(Ui.Stack(toggle, Ui.Row(priority, order)), true));
+        }
+        if (tasks.Count > 0) content.Children.Add(Ui.Button("Удалить выполненные", () => { store.ClearTasks(); Open(Page.Notes); }));
+        return content;
+    }
+
+    private Border BatteryView()
+    {
+        deviceList = Ui.Text("", 12, quiet: true);
+        deviceList.TextWrapping = TextWrapping.Wrap;
+        batteryCard = Ui.Card(Ui.Stack(Ui.Text("Заряд и устройства", 14, true), deviceList));
+        return batteryCard;
+    }
+
+    private void UpdateDevices()
+    {
+        if (deviceList == null) return;
+        var lines = new List<string>();
+        if (page == Page.Dashboard)
+        {
+            if (system.Battery.Percent is { } level)
+                lines.Add($"Компьютер · {level}%" + (system.Battery.Plugged == true ? " · от сети" : ""));
+            foreach (var device in system.WirelessDevices)
+                lines.Add(device.Name + (device.Battery is { } charge ? $" · {charge}%" : ""));
+            if (batteryCard != null) batteryCard.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else
+        {
+            if (audio.InputAvailable) lines.Add(audio.MicMuted ? "Микрофон выключен" : "Микрофон включён");
+            if (system.Microphone.Count > 0) lines.Add("Микрофон · " + string.Join(", ", system.Microphone));
+            if (system.Camera.Count > 0) lines.Add("Камера · " + string.Join(", ", system.Camera));
+        }
+        deviceList.Text = string.Join("\n", lines);
+    }
+
+    private Border WeatherView()
+    {
+        weatherDisplay = Ui.Text("Получаю прогноз…", 12, quiet: true);
+        weatherDisplay.TextWrapping = TextWrapping.Wrap;
+        weatherIcon = Ui.Icon(extras.Weather?.Icon ?? Glyph.Weather, 19, Ui.Accent);
+        return Ui.Card(Ui.Stack(Ui.Split(Ui.Text(extras.Place.City, 14, true), weatherIcon),
+            weatherDisplay));
+    }
+
+    private FrameworkElement QuickActions()
+    {
+        var dnd = Ui.Button(prefs.DoNotDisturb ? "Включить уведомления" : "Не беспокоить", ToggleDoNotDisturb);
+        var microphone = Ui.Button("Заглушить / включить микрофон", () => audio.ToggleMute(true), Glyph.Mic);
+        microphone.IsEnabled = audio.InputAvailable;
+        var sound = Ui.Button("Настройки звука Windows", () =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception) { Feedback("Не удалось открыть настройки Windows."); }
+        }, Glyph.Settings);
+        return Ui.Card(Ui.Stack(Ui.Text("Быстрые действия", 14, true), Ui.Row(dnd, microphone, sound)));
+    }
+
+    private Border HardwareView()
+    {
+        hardwareDisplay = Ui.Text("Получаю данные…", 12, quiet: true);
+        hardwareDisplay.TextWrapping = TextWrapping.Wrap;
+        return Ui.Card(Ui.Stack(Ui.Text("Мониторинг", 14, true), hardwareDisplay));
+    }
+
+    private async Task RefreshExtras()
+    {
+        if (!opened || checkingExtras || (weatherDisplay == null && hardwareDisplay == null)) return;
+        checkingExtras = true;
+        try
+        {
+            if (weatherDisplay != null)
+            {
+                WriteWeather();
+                await extras.LoadWeather();
+                WriteWeather();
+            }
+            if (hardwareDisplay != null && TimeSpan.FromTicks(Environment.TickCount64 * TimeSpan.TicksPerMillisecond) >= nextTelemetry)
+            {
+                nextTelemetry = TimeSpan.FromMilliseconds(Environment.TickCount64 + 4000);
+                string report = await extras.Hardware();
+                if (hardwareDisplay != null) hardwareDisplay.Text = report.Length == 0 ? "Датчики недоступны" : report;
+            }
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException)
+        {
+            if (hardwareDisplay != null) hardwareDisplay.Text = "Сетевые счётчики недоступны";
+        }
+        finally { checkingExtras = false; }
+    }
+
+    private void WriteWeather()
+    {
+        if (weatherDisplay == null) return;
+        if (extras.Weather is not { } sample)
+        {
+            weatherDisplay.Text = extras.WeatherOffline ? "Прогноз недоступен. Кеш пока пуст." : "Получаю прогноз…";
+            return;
+        }
+        if (weatherIcon != null) weatherIcon.Text = sample.Icon;
+        var time = TimeZoneInfo.ConvertTime(sample.Saved, Labels.Moscow);
+        weatherDisplay.Text = $"{sample.Temperature:+0;-0;0} °C · {sample.Condition}\nОщущается как {sample.Feels:+0;-0;0} °C\n"
+            + (extras.WeatherOffline ? "Из кеша · " : "") + time.ToString("d MMM HH:mm", Labels.Culture) + " · Open-Meteo";
+    }
+}

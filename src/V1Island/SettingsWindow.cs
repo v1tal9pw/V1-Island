@@ -1,0 +1,358 @@
+using System.Windows.Automation;
+using System.Windows.Interop;
+
+namespace V1Island;
+
+internal sealed class SettingsWindow : Window
+{
+    private readonly Preferences prefs;
+    private readonly Extras extras;
+    private readonly Action apply;
+    private readonly Func<bool> hotkeyAvailable;
+    private readonly TextBlock heading = Ui.Text("", 27, true);
+    private readonly ScrollViewer scroller = Ui.Scroll(new Border());
+    private readonly AppearancePreview preview;
+    private readonly StackPanel menu = Ui.Stack();
+    private readonly DispatcherTimer pending = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    private static readonly string[] Sections = ["Основные", "Внешний вид", "Анимации", "Уведомления", "Виджеты", "Звук", "Горячие клавиши",
+        "Мониторы", "Производительность", "О приложении"];
+
+    internal SettingsWindow(Preferences prefs, Extras extras, Action apply, Func<bool> hotkeyAvailable)
+    {
+        (this.prefs, this.extras, this.apply, this.hotkeyAvailable) = (prefs, extras, apply, hotkeyAvailable);
+        preview = new AppearancePreview(prefs);
+        SizeChanged += (_, _) => preview.FitWindow(ActualHeight);
+        Title = "Настройки V1 Island";
+        Width = 720;
+        Height = 530;
+        MinWidth = 485;
+        MinHeight = 315;
+        MaxHeight = Math.Max(315, SystemParameters.WorkArea.Height);
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = Ui.Solid(255, 17, 22, 30);
+        Foreground = Ui.Ink;
+        SourceInitialized += (_, _) => Native.Acrylic(new WindowInteropHelper(this).Handle, false);
+        pending.Tick += (_, _) => { pending.Stop(); apply(); };
+        Closed += (_, _) => { if (pending.IsEnabled) { pending.Stop(); apply(); } };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        var brand = Ui.Text("V1 Island", 21, true).WithMargin(new Thickness(6, 0, 0, 18));
+        DockPanel.SetDock(brand, Dock.Top);
+        var sidebar = new DockPanel { Children = { brand, Ui.Scroll(menu) } };
+        var nav = new Border
+        {
+            Background = Ui.Solid(255, 21, 28, 39), BorderBrush = Ui.Line, BorderThickness = new Thickness(0, 0, 1, 0),
+            Padding = new Thickness(15, 20, 13, 12),
+            Child = sidebar
+        };
+        var main = new DockPanel { Margin = new Thickness(24, 21, 22, 15) };
+        heading.Margin = new Thickness(0, 0, 0, 15);
+        DockPanel.SetDock(heading, Dock.Top);
+        main.Children.Add(heading);
+        DockPanel.SetDock(preview, Dock.Top);
+        main.Children.Add(preview);
+        main.Children.Add(scroller);
+        var columns = new Grid();
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(196) });
+        columns.ColumnDefinitions.Add(new ColumnDefinition());
+        columns.Children.Add(nav);
+        columns.Children.Add(main);
+        Grid.SetColumn(main, 1);
+        Content = columns;
+        ShowSection(0);
+    }
+
+    private void ShowSection(int number)
+    {
+        preview.Visibility = number == 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (number == 1) preview.Refresh();
+        heading.Text = Sections[number];
+        menu.Children.Clear();
+        for (int i = 0; i < Sections.Length; i++)
+        {
+            int index = i;
+            var button = Ui.Button(Sections[i], () => ShowSection(index));
+            button.Margin = new Thickness(0, 0, 0, 4);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (i == number) Ui.Primary(button);
+            menu.Children.Add(button);
+        }
+
+        status = Ui.Text("", 12, quiet: true);
+        scroller.Content = number switch
+        {
+            0 => General(),
+            1 => Appearance(),
+            2 => Animation(),
+            3 => Notifications(),
+            4 => Widgets(),
+            5 => Sound(),
+            6 => Hotkeys(),
+            7 => Monitors(),
+            8 => Performance(),
+            _ => About()
+        };
+        scroller.ScrollToTop();
+    }
+
+    private UIElement General()
+    {
+        var startup = Ui.Check("Запускать при входе в Windows", prefs.AutoStart, value =>
+        {
+            try { Native.AutoStart(value); prefs.AutoStart = value; apply(); Report(""); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                Report("Windows не разрешила изменить автозагрузку.");
+            }
+        });
+        return Ui.Stack(Ui.Card(Ui.Stack(startup,
+            Toggle("Скрывать остров над полноэкранными приложениями", prefs.GameMode, v => prefs.GameMode = v),
+            Toggle("Не беспокоить", prefs.DoNotDisturb, v => prefs.DoNotDisturb = v))),
+            status);
+    }
+
+    private UIElement Appearance()
+    {
+        var tintNames = new[] { "Графит", "Океан", "Аметист", "Янтарь" };
+        var tintPicker = Ui.Menu("Стекло · " + tintNames[(int)prefs.GlassColor], tintNames.Select((name, index) =>
+            (name, (Action)(() => { prefs.GlassColor = (GlassColor)index; preview.Refresh(); apply(); }))), "Стекло · ");
+        var custom = new TextBox { Text = prefs.Accent, MaxLength = 7, Width = 108, ToolTip = "Цвет акцента в формате #RRGGBB" };
+        AutomationProperties.SetName(custom, "Цвет акцента #RRGGBB");
+        void SetColor()
+        {
+            string value = custom.Text.Trim();
+            if (value.Length != 7 || value[0] != '#' || !value[1..].All(Uri.IsHexDigit))
+            {
+                Report("Введите цвет в формате #RRGGBB.");
+                return;
+            }
+            prefs.Accent = value.ToUpperInvariant();
+            custom.Text = prefs.Accent;
+            preview.Refresh();
+            apply();
+            Report("Цвет акцента сохранён.");
+        }
+        custom.TextChanged += (_, _) =>
+        {
+            string hex = custom.Text.Trim();
+            preview.SampleAccent(hex.Length == 7 && hex[0] == '#' && hex[1..].All(Uri.IsHexDigit) ? hex : prefs.Accent);
+        };
+        custom.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; SetColor(); } };
+        var colors = Ui.Row(
+            ColorButton("Синий", "#0A84FF", custom), ColorButton("Мятный", "#16B692", custom),
+            ColorButton("Коралловый", "#C75B62", custom), ColorButton("Фиолетовый", "#836DE5", custom));
+        return Ui.Stack(Ui.Card(Ui.Stack(
+            Range("Масштаб", 65, 135, prefs.Scale * 100, v => prefs.Scale = v / 100, "%"),
+            Range("Размер капсулы", 80, 130, prefs.CapsuleScale * 100, v => prefs.CapsuleScale = v / 100, "%", panel: false),
+            Range("Скругление капсулы", 6, 32, prefs.CapsuleRadius, v => prefs.CapsuleRadius = v, " DIP", panel: false),
+            Range("Скругление панелей", 0, 48, prefs.Radius, v => prefs.Radius = v, " DIP", panel: true),
+            Range("Ширина большой панели", 600, 920, prefs.DashboardWidth, v => prefs.DashboardWidth = v, " DIP", panel: true),
+            Range("Высота большой панели", 360, 720, prefs.DashboardHeight, v => prefs.DashboardHeight = v, " DIP", panel: true))),
+            Ui.Card(Ui.Stack(tintPicker,
+            Range("Насыщенность тонировки", 40, 100, prefs.Tint * 100, v => prefs.Tint = v / 100, "%"),
+            Range("Яркость контура", 0, 160, prefs.GlassEdge * 100, v => prefs.GlassEdge = v / 100, "%"),
+            Toggle("Полупрозрачное стекло", prefs.Acrylic, v => prefs.Acrylic = v))),
+            Ui.Card(Ui.Stack(Ui.Text("Акцент", 14, true), colors,
+                Ui.Row(custom, Ui.Button("Применить цвет", SetColor)), status)));
+    }
+
+    private Button ColorButton(string label, string hex, TextBox field)
+    {
+        var button = Ui.Button(label, () => { prefs.Accent = hex; field.Text = hex; preview.Refresh(); apply(); Report(""); });
+        button.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        return button;
+    }
+
+    private UIElement Animation()
+    {
+        var names = new[] { "Плавная", "Пружина", "Быстрая" };
+        var style = Ui.Menu("Кривая · " + names[(int)prefs.Transition], names.Select((name, index) =>
+            (name, (Action)(() => { prefs.Transition = (TransitionStyle)index; apply(); }))), "Кривая · ");
+        return Ui.Stack(Ui.Card(Ui.Stack(style,
+            Range("Общая длительность", 0, 180, prefs.Motion * 100, v => prefs.Motion = v / 100, "%"),
+            Range("Раскрытие", 100, 650, prefs.OpenDuration, v => prefs.OpenDuration = v, " мс"),
+            Range("Сворачивание", 100, 650, prefs.CloseDuration, v => prefs.CloseDuration = v, " мс"))),
+            Ui.Card(Ui.Stack(
+                Ui.Text("Наведение", 14, true),
+                Range("Задержка появления", 0, 900, prefs.HoverDelay, v => prefs.HoverDelay = v, " мс"),
+                Range("Задержка скрытия", 100, 1800, prefs.HideDelay, v => prefs.HideDelay = v, " мс"),
+                Range("Ширина зоны наведения", 60, 300, prefs.RevealWidth, v => prefs.RevealWidth = v, " DIP"),
+                Range("Глубина зоны наведения", 4, 36, prefs.RevealHeight, v => prefs.RevealHeight = v, " DIP"))));
+    }
+
+    private UIElement Notifications()
+    {
+        var items = Ui.Stack(Range("Длительность уведомлений", 2, 4, prefs.NoticeSeconds, v => prefs.NoticeSeconds = v, " с"));
+        foreach (var category in Labels.Events)
+            items.Children.Add(Toggle(category, !prefs.SilentEvents.Contains(category), enabled =>
+            {
+                if (enabled) prefs.SilentEvents.Remove(category);
+                else prefs.SilentEvents.Add(category);
+            }));
+        return Ui.Card(items);
+    }
+
+    private UIElement Widgets()
+    {
+        prefs.Order = prefs.Order.Concat(Labels.Widgets).Distinct().Where(Labels.Widgets.Contains).ToList();
+        var container = Ui.Stack();
+        for (int i = 0; i < prefs.Order.Count; ++i)
+        {
+            int index = i;
+            var name = prefs.Order[i];
+            bool left = IslandWindow.LeftColumn(prefs, name);
+            var position = Ui.Button(left ? "Слева →" : "← Справа", () =>
+            {
+                if (!prefs.OppositeColumn.Add(name)) prefs.OppositeColumn.Remove(name);
+                apply();
+                ShowSection(4);
+            });
+            var up = Ui.Button("Поднять " + name, () => Move(-1), "\uE70E");
+            var down = Ui.Button("Опустить " + name, () => Move(1), "\uE70D");
+            int Neighbor(int direction)
+            {
+                for (int next = index + direction; next >= 0 && next < prefs.Order.Count; next += direction)
+                    if (IslandWindow.LeftColumn(prefs, prefs.Order[next]) == left) return next;
+                return -1;
+            }
+            void Move(int direction)
+            {
+                int next = Neighbor(direction);
+                if (next < 0) return;
+                (prefs.Order[index], prefs.Order[next]) = (prefs.Order[next], prefs.Order[index]);
+                apply();
+                ShowSection(4);
+            }
+            up.IsEnabled = Neighbor(-1) >= 0;
+            down.IsEnabled = Neighbor(1) >= 0;
+            var show = Toggle(name, !prefs.Hidden.Contains(name), value =>
+            {
+                if (value) prefs.Hidden.Remove(name);
+                else prefs.Hidden.Add(name);
+            });
+            container.Children.Add(Ui.Card(Ui.Split(show, Ui.Row(position, up, down)), true));
+        }
+        container.Children.Add(WeatherLocation());
+        return container;
+    }
+
+    private Border WeatherLocation()
+    {
+        var name = Ui.Text("Прогноз · " + prefs.WeatherPlace.City, 14, true);
+        var results = Ui.Stack();
+        const string hint = "Название города";
+        bool looking = false;
+        var input = Ui.Entry(hint, query => _ = Find(query), 80);
+        var search = Ui.Button("Найти", async () => await Find(input.Text));
+        async Task Find(string query)
+        {
+            if (looking) return;
+            query = query.Trim();
+            results.Children.Clear();
+            if (query.Length < 2) { results.Children.Add(Paragraph("Введите минимум два символа.")); return; }
+            looking = true;
+            results.Children.Add(Paragraph("Поиск…"));
+            var places = await extras.FindPlaces(query);
+            looking = false;
+            results.Children.Clear();
+            if (places is not { Length: > 0 })
+            {
+                results.Children.Add(Paragraph(places == null ? "Open-Meteo недоступен." : "Город не найден."));
+                return;
+            }
+            foreach (var place in places) results.Children.Add(Ui.Button(place.Label, () =>
+            {
+                prefs.WeatherPlace = place;
+                apply();
+                name.Text = "Прогноз · " + place.City;
+                results.Children.Clear();
+            }).WithMargin(new Thickness(0, 3, 0, 0)));
+        }
+        return Ui.Card(Ui.Stack(name, Ui.Split(Ui.Hint(input, hint), search), results));
+    }
+
+    private UIElement Sound() => Ui.Card(Ui.Stack(Toggle("Сигнал по завершении таймера", prefs.TimerSound, v => prefs.TimerSound = v),
+        Paragraph("Устройства, микрофон и микшер доступны в разделе «Звук» острова.")));
+
+    private TextBlock status = Ui.Text("", 12, quiet: true);
+    private void Report(string message) => status.Text = message;
+    private UIElement Hotkeys()
+    {
+        const string example = "Например, Ctrl+Alt+I. Пустое поле отключает сочетание.";
+        var box = new TextBox { Text = prefs.Hotkey, MaxLength = 50, VerticalContentAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(box, "Горячая клавиша");
+        void Save()
+        {
+            string value = box.Text.Trim();
+            if (value.Length > 0)
+            {
+                var parts = value.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (parts.Length < 2 || parts[..^1].Any(p => p.ToLowerInvariant() is not ("alt" or "ctrl" or "shift" or "win")) ||
+                    !Enum.TryParse<Key>(parts[^1], true, out var key) || KeyInterop.VirtualKeyFromKey(key) == 0)
+                {
+                    Report("Укажите модификатор Alt, Ctrl, Shift или Win и клавишу.");
+                    return;
+                }
+            }
+            prefs.Hotkey = value;
+            apply();
+            Report(value.Length == 0 ? "Горячая клавиша выключена" : hotkeyAvailable() ? "Сочетание зарегистрировано" : "Сочетание занято Windows или другим приложением.");
+        }
+
+        Report(prefs.Hotkey.Length == 0 ? "Горячая клавиша выключена" : hotkeyAvailable() ? "Сочетание зарегистрировано" : "Сочетание сейчас недоступно.");
+        box.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Save(); } };
+        return Ui.Card(Ui.Stack(Paragraph(example), Ui.Split(box, Ui.Button("Сохранить", Save)), status));
+    }
+
+    private UIElement Monitors()
+    {
+        var screens = Wf.Screen.AllScreens;
+        var entries = screens.Select((display, index) =>
+            ($"Экран {index + 1} · {display.Bounds.Width} × {display.Bounds.Height}" + (display.Primary ? " · основной" : ""),
+                (Action)(() => { prefs.Monitor = display.DeviceName; apply(); ShowSection(7); }))).ToList();
+        entries.Insert(0, ("Следовать за основным экраном Windows", () => { prefs.Monitor = ""; apply(); ShowSection(7); }));
+        int selected = Array.FindIndex(screens, s => s.DeviceName == prefs.Monitor);
+        var picker = Ui.Menu(selected < 0 ? "Основной экран Windows" : entries[selected + 1].Item1, entries);
+        return Ui.Card(Ui.Stack(picker,
+            Range("Положение по горизонтали", 0, 100, prefs.Horizontal, v => prefs.Horizontal = v, "%"),
+            Range("Ширина боковых изгибов", 0, 60, prefs.Flare, v => prefs.Flare = v, " DIP")));
+    }
+
+    private UIElement Performance() => Ui.Card(Ui.Stack(
+        Toggle("Мониторинг компьютера", prefs.Hardware, v => prefs.Hardware = v),
+        Paragraph("Датчики и сетевые счётчики обновляются, пока большой панели нужен виджет мониторинга.")));
+
+    private static UIElement About() => Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.0.11", 18, true),
+        Paragraph("Динамический остров для Windows 11. Музыка, время, заметки и управление звуком."),
+        Paragraph("Escape сворачивает остров. Колесо над капсулой регулирует звук.")));
+
+    private static TextBlock Paragraph(string text)
+    {
+        var result = Ui.Text(text, 13, quiet: true);
+        result.TextWrapping = TextWrapping.Wrap;
+        result.Margin = new Thickness(0, 4, 0, 7);
+        return result;
+    }
+
+    private CheckBox Toggle(string label, bool initial, Action<bool> update) => Ui.Check(label, initial, value =>
+    {
+        update(value);
+        if (preview.IsVisible) preview.Refresh();
+        SaveSoon();
+    });
+
+    private StackPanel Range(string label, double min, double max, double value, Action<double> change, string unit, bool? panel = null)
+    {
+        var amount = Ui.Text($"{value:0.#}{unit}", 12, true);
+        var slider = Ui.Slider(label, max - min, value - min, v =>
+        {
+            amount.Text = $"{v + min:0.#}{unit}";
+            change(v + min);
+            if (preview.IsVisible) preview.Refresh(panel);
+            SaveSoon();
+        });
+        return Ui.Stack(Ui.Split(Ui.Text(label, 13), amount), slider).WithMargin(new Thickness(0, 5, 0, 5));
+    }
+
+    private void SaveSoon() { pending.Stop(); pending.Start(); }
+}

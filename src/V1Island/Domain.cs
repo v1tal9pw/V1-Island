@@ -1,0 +1,217 @@
+using System.Globalization;
+using System.Text.Json;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Data.Sqlite;
+
+namespace V1Island;
+
+internal static class Labels
+{
+    internal static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("ru-RU");
+    internal static readonly TimeZoneInfo Moscow = TimeZoneInfo.FindSystemTimeZoneById("Russian Standard Time");
+    internal static readonly string[] Widgets = ["Музыка", "Таймер", "Заметки", "Звук", "Заряд", "Погода", "Быстрые действия", "Мониторинг"];
+    internal static readonly string[] Events = ["Громкость", "Аудиоустройства", "Микрофон", "Bluetooth", "Музыка", "Загрузки", "USB", "Сеть", "Питание", "Клавиатура", "Таймер", "Камера"];
+}
+
+internal enum TransitionStyle { Smooth, Spring, Quick }
+internal enum GlassColor { Graphite, Ocean, Violet, Amber }
+
+internal sealed class Preferences
+{
+    public double Scale { get; set; } = 1;
+    public double Horizontal { get; set; } = 50;
+    public double Flare { get; set; } = 34;
+    public double Tint { get; set; } = .86;
+    public double Radius { get; set; } = 28;
+    public double CapsuleRadius { get; set; } = 10;
+    public bool UpdatedCorners { get; set; }
+    public double CapsuleScale { get; set; } = 1;
+    public double DashboardWidth { get; set; } = 680;
+    public double DashboardHeight { get; set; } = 480;
+    public GlassColor GlassColor { get; set; }
+    public double GlassEdge { get; set; } = 1;
+    public string Accent { get; set; } = "#0A84FF";
+    public double Motion { get; set; } = 1;
+    public TransitionStyle Transition { get; set; }
+    public double OpenDuration { get; set; } = 360;
+    public double CloseDuration { get; set; } = 270;
+    public double HoverDelay { get; set; } = 240;
+    public double HideDelay { get; set; } = 550;
+    public double RevealWidth { get; set; } = 120;
+    public double RevealHeight { get; set; } = 12;
+    public double NoticeSeconds { get; set; } = 3;
+    public string Monitor { get; set; } = "";
+    public string Hotkey { get; set; } = "Alt+Space";
+    public bool Acrylic { get; set; } = true;
+    public bool DoNotDisturb { get; set; }
+    public bool GameMode { get; set; } = true;
+    public bool AutoStart { get; set; }
+    public bool Hardware { get; set; }
+    public bool TimerSound { get; set; } = true;
+    public WeatherPlace WeatherPlace { get; set; } = WeatherPlace.Default;
+    public List<string> Order { get; set; } = [.. Labels.Widgets];
+    public HashSet<string> OppositeColumn { get; set; } = [];
+    public HashSet<string> Hidden { get; set; } = [];
+    public HashSet<string> SilentEvents { get; set; } = [];
+}
+
+internal sealed record Note(long Id, string Text, int Color);
+internal sealed record Todo(long Id, string Text, bool Done, int Priority, int Position);
+internal sealed record ClockState(DateTimeOffset? End, double Seconds, double Initial, string Mode, bool Rest);
+internal sealed record Notice(string Category, string Title, string Detail, string Icon, int Priority = 1, double? Progress = null, string? Key = null)
+{
+    internal string Identity => Key ?? Category;
+}
+
+internal sealed class Store : IDisposable
+{
+    private readonly SqliteConnection connection;
+    internal Store()
+    {
+        string path = Environment.GetEnvironmentVariable("V1ISLAND_DATA_DIR")
+            ?? (File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"))
+                ? Path.Combine(AppContext.BaseDirectory, "data")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "V1 Island"));
+        Directory.CreateDirectory(path);
+        connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(path, "island.db"), Pooling = false }.ToString());
+        connection.Open();
+        Run("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, color INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+            priority INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL);
+            """);
+    }
+
+    private SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
+    {
+        var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+        return command;
+    }
+
+    private void Run(string sql, params (string, object)[] values)
+    {
+        using var command = Command(sql, values);
+        command.ExecuteNonQuery();
+    }
+
+    internal T? Read<T>(string key)
+    {
+        using var command = Command("SELECT value FROM state WHERE key=$key", ("$key", key));
+        return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<T>(json) : default;
+    }
+
+    internal void Write<T>(string key, T value) => Run("INSERT INTO state VALUES ($key,$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        ("$key", key), ("$value", JsonSerializer.Serialize(value)));
+
+    internal List<Note> Notes()
+    {
+        using var command = Command("SELECT id,text,color FROM notes ORDER BY id");
+        using var reader = command.ExecuteReader();
+        var result = new List<Note>();
+        while (reader.Read()) result.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetInt32(2)));
+        return result;
+    }
+
+    internal void AddNote(string text) => Run("INSERT INTO notes(text) VALUES ($text)", ("$text", text));
+    internal void SaveNote(long id, string text) => Run("UPDATE notes SET text=$text WHERE id=$id", ("$id", id), ("$text", text));
+    internal void ColorNote(long id, int color) => Run("UPDATE notes SET color=$color WHERE id=$id", ("$id", id), ("$color", color));
+    internal void DeleteNote(long id) => Run("DELETE FROM notes WHERE id=$id", ("$id", id));
+
+    internal List<Todo> Tasks()
+    {
+        using var command = Command("SELECT id,text,done,priority,pos FROM tasks ORDER BY pos,id");
+        using var reader = command.ExecuteReader();
+        var result = new List<Todo>();
+        while (reader.Read()) result.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetBoolean(2), reader.GetInt32(3), reader.GetInt32(4)));
+        return result;
+    }
+
+    internal void AddTask(string text) => Run("INSERT INTO tasks(text,pos) SELECT $text,coalesce(max(pos),0)+1 FROM tasks", ("$text", text));
+    internal void SetDone(long id, bool done) => Run("UPDATE tasks SET done=$done WHERE id=$id", ("$id", id), ("$done", done));
+    internal void SetPriority(long id, int priority) => Run("UPDATE tasks SET priority=$priority WHERE id=$id", ("$id", id), ("$priority", priority));
+    internal void Swap(Todo a, Todo b) => Run("UPDATE tasks SET pos=CASE WHEN id=$a THEN $bpos ELSE $apos END WHERE id IN ($a,$b)",
+        ("$a", a.Id), ("$b", b.Id), ("$apos", a.Position), ("$bpos", b.Position));
+    internal void ClearTasks() => Run("DELETE FROM tasks WHERE done=1");
+    public void Dispose() => connection.Dispose();
+}
+
+internal sealed class Countdown : ObservableObject, IDisposable
+{
+    private readonly Store store;
+    private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+    internal ClockState? State { get; private set; }
+    internal event Action? Changed;
+    internal event Action<string>? Completed;
+    internal TimeSpan Remaining => State is not { } s ? TimeSpan.Zero :
+        TimeSpan.FromSeconds(Math.Max(0, s.End is { } end ? (end - DateTimeOffset.UtcNow).TotalSeconds : s.Seconds));
+    internal string Display
+    {
+        get
+        {
+            var rounded = TimeSpan.FromSeconds(Math.Ceiling(Remaining.TotalSeconds));
+            return rounded.TotalHours >= 1 ? rounded.ToString(@"h\:mm\:ss") : rounded.ToString(@"mm\:ss");
+        }
+    }
+
+    public Countdown(Store store)
+    {
+        this.store = store;
+        State = store.Read<ClockState>("timer");
+        timer.Tick += (_, _) => Tick();
+    }
+
+    internal void ResumeAfterLaunch() => Tick();
+
+    private void Tick()
+    {
+        if (State is { End: not null } s && Remaining <= TimeSpan.Zero)
+        {
+            if (s.Mode == "Pomodoro" && !s.Rest) Set(NewState(300, s.Mode, true));
+            else Set(null);
+            Completed?.Invoke(s.Mode == "Pomodoro" ? s.Rest ? "Перерыв завершён" : "Время отдохнуть · 5 минут" : "Таймер завершён");
+        }
+        else
+        {
+            timer.IsEnabled = State?.End != null;
+            Changed?.Invoke();
+        }
+    }
+
+    internal void Start(int minutes, string mode = "Таймер") => Set(NewState(minutes * 60, mode));
+    internal void AddMinute()
+    {
+        if (State is not { } current) { Start(1); return; }
+        double seconds = Math.Min(86400, Remaining.TotalSeconds + 60);
+        Set(current with { Seconds = seconds, End = current.End == null ? null : DateTimeOffset.UtcNow.AddSeconds(seconds),
+            Initial = Math.Min(86400, current.Initial + 60) });
+    }
+    internal void Toggle()
+    {
+        if (State is not { } current) return;
+        Set(current.End == null ? current with { End = DateTimeOffset.UtcNow.AddSeconds(current.Seconds) }
+            : current with { End = null, Seconds = Remaining.TotalSeconds });
+    }
+    internal void Reset()
+    {
+        if (State is { } s) Set(s with { Seconds = s.Initial, End = null });
+    }
+    internal void Cancel() => Set(null);
+
+    public void Dispose() => timer.Stop();
+
+    private static ClockState NewState(double seconds, string mode, bool rest = false) =>
+        new(DateTimeOffset.UtcNow.AddSeconds(seconds), seconds, seconds, mode, rest);
+
+    private void Set(ClockState? value)
+    {
+        store.Write("timer", value);
+        State = value;
+        timer.IsEnabled = value?.End != null;
+        OnPropertyChanged(nameof(State));
+        Changed?.Invoke();
+    }
+}
