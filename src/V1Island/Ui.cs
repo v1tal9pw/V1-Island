@@ -37,20 +37,44 @@ internal static class Ui
 
     internal static double MotionScale { get; set; }
 
+    private sealed class MotionButton : Button
+    {
+        private readonly ScaleTransform press = new();
+
+        internal MotionButton()
+        {
+            SetResourceReference(StyleProperty, typeof(Button));
+            RenderTransformOrigin = new Point(.5, .5);
+            RenderTransform = press;
+        }
+
+        protected override void OnIsPressedChanged(DependencyPropertyChangedEventArgs e)
+        {
+            base.OnIsPressedChanged(e);
+            double speed = SystemParameters.ClientAreaAnimation ? MotionScale : 0;
+            var time = TimeSpan.FromMilliseconds((IsPressed ? 85 : 185) * speed);
+            double scale = IsPressed ? 1 - Math.Min(.055, 4 / Math.Max(1, ActualWidth)) : 1;
+            var motion = time == TimeSpan.Zero ? null : new DoubleAnimation(scale, time)
+                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            press.BeginAnimation(ScaleTransform.ScaleXProperty, motion);
+            press.BeginAnimation(ScaleTransform.ScaleYProperty, motion);
+        }
+    }
+
     internal static Button Button(string label, Action click, string? glyph = null)
     {
-        var button = new Button { Content = glyph == null ? label : Icon(glyph), ToolTip = glyph == null ? null : label };
+        var button = new MotionButton { Content = glyph == null ? label : Icon(glyph), ToolTip = glyph == null ? null : label };
         AutomationProperties.SetName(button, label);
         button.MouseEnter += (_, _) => Highlight(.7);
         button.MouseLeave += (_, _) => Highlight(0);
         void Highlight(double opacity)
         {
             if (button.Template?.FindName("Hover", button) is not Border hover) return;
-            var duration = TimeSpan.FromMilliseconds(110 * MotionScale);
+            var duration = TimeSpan.FromMilliseconds((opacity > 0 ? 125 : 200) * MotionScale);
             var start = hover.Opacity;
             hover.Opacity = opacity;
             hover.BeginAnimation(UIElement.OpacityProperty, duration == TimeSpan.Zero ? null :
-                new DoubleAnimation(start, opacity, duration) { FillBehavior = FillBehavior.Stop });
+                new DoubleAnimation(start, opacity, duration) { FillBehavior = FillBehavior.Stop, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
         button.Click += (_, _) => click();
         return button;
@@ -66,15 +90,27 @@ internal static class Ui
         return stack;
     }
 
+    private sealed class ActionRow : WrapPanel
+    {
+        protected override void OnVisualChildrenChanged(DependencyObject added, DependencyObject removed)
+        {
+            base.OnVisualChildrenChanged(added, removed);
+            if (added is FrameworkElement element && element.ReadLocalValue(MarginProperty) == DependencyProperty.UnsetValue)
+                element.Margin = new Thickness(0, 0, 6, 5);
+        }
+    }
+
     internal static WrapPanel Row(params UIElement[] children)
     {
-        var row = new WrapPanel();
-        foreach (var child in children)
-        {
-            if (child is FrameworkElement element) element.Margin = new Thickness(0, 0, 5, 4);
-            row.Children.Add(child);
-        }
+        var row = new ActionRow();
+        foreach (var child in children) row.Children.Add(child);
         return row;
+    }
+
+    internal static Grid InputRow(UIElement field, Button action)
+    {
+        action.Margin = new Thickness(8, 0, 0, 0);
+        return Split(field, action);
     }
 
     internal static Grid Split(UIElement left, UIElement right)
@@ -127,7 +163,11 @@ internal static class Ui
 
     internal static CheckBox Check(string label, bool value, Action<bool> toggle)
     {
-        var check = new CheckBox { Content = Text(label), IsChecked = value, Margin = new Thickness(0, 4, 0, 4) };
+        var caption = Text(label);
+        caption.TextWrapping = TextWrapping.Wrap;
+        caption.TextTrimming = TextTrimming.None;
+        var check = new CheckBox { Content = caption, IsChecked = value, MinHeight = 26,
+            Margin = new Thickness(0, 3, 0, 3), VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(check, label);
         check.Checked += (_, _) => toggle(true);
         check.Unchecked += (_, _) => toggle(false);
@@ -136,7 +176,7 @@ internal static class Ui
 
     internal static TextBox Entry(string hint, Action<string> submit, int limit = 500)
     {
-        var field = new TextBox { MaxLength = limit, ToolTip = hint, MinHeight = 32 };
+        var field = new TextBox { MaxLength = limit, ToolTip = hint, MinHeight = 36, VerticalContentAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(field, hint);
         field.PreviewKeyDown += (_, e) =>
         {

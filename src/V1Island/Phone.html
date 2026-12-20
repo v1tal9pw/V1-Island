@@ -1,0 +1,51 @@
+﻿<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0b101b">
+<title>На компьютер · V1 Island</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f6f9ff;background:radial-gradient(ellipse at 70% 0,#1c3251,transparent 58%),#0b101b;min-height:100vh;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:480px;margin:auto;padding:clamp(28px,8vh,80px) 22px 30px}
+header{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.04em}i{display:block;width:40px;height:16px;background:#06090e;border-radius:20px;box-shadow:0 1px 2px #8099bd66}h1{font-size:30px;letter-spacing:-.03em;margin:28px 0 8px}p{color:#b4c3d9;line-height:1.45;margin:8px 0 20px}
+label,button{display:flex;align-items:center;gap:16px;position:relative;width:100%;margin:10px 0;border-radius:18px;border:1px solid #ffffff20;background:#ffffff0b;padding:15px;font:inherit;color:inherit;font-weight:600;cursor:pointer}label:after{content:"›";margin-left:auto;color:#94abc9;font-size:24px}label:focus-within{outline:2px solid #76bdff}svg{width:42px;height:42px;padding:9px;border-radius:13px;background:#2782ff24;color:#75b9ff;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+input{position:absolute;inset:0;opacity:0;width:100%;height:100%;font-size:16px;cursor:pointer}button{background:#1874ed;justify-content:center}button:disabled{opacity:.55}small{display:block;color:#aabbd4;line-height:1.45}#status{overflow-wrap:anywhere}progress{width:100%;accent-color:#58abff}[hidden]{display:none!important}
+</style></head>
+<body><main><header><i></i>V1 Island</header>
+<h1>На компьютер</h1>
+<p id="intro">Выберите, что отправить на полку файлов.</p>
+<div id="choices">
+<label><svg viewBox="0 0 24 24"><path d="M4 3h10l6 6v12H4Z M14 3v6h6 M8 13h8 M8 17h5"/></svg>Файл<input type="file" id="file"></label>
+<label><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg>Фото<input type="file" id="photo" accept="image/*"></label>
+<label><svg viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 10 7-4v12l-7-4Z"/></svg>Видео<input type="file" id="video" accept="video/*"></label>
+</div>
+<p role="status" id="status"></p><progress hidden max="100"></progress>
+<button id="send" hidden>Отправить на ПК</button>
+<small id="help">Один файл до 2 ГиБ. Оставьте остров открытым и не меняйте сеть до конца передачи.</small>
+</main><script>
+const el=id=>document.getElementById(id),info=el('status'),send=el('send'),bar=document.querySelector('progress');
+let selected;
+for(const input of document.querySelectorAll('input')) input.onchange=()=>{
+ const f=input.files[0];if(!f)return;
+ selected=f;input.value='';
+ send.hidden=f.size>2147483648;
+ info.textContent=send.hidden?'Файл больше 2 ГиБ':f.name+' · '+(f.size/1048576).toFixed(2)+' МиБ';
+};
+send.onclick=()=>{
+ const req=new XMLHttpRequest();
+ req.open('POST',location.pathname);
+ req.setRequestHeader('X-Island-Name',encodeURIComponent(selected.name));
+ el('choices').hidden=true;send.disabled=true;bar.hidden=false;bar.value=0;
+ el('intro').textContent='Отправляю…';
+ req.upload.onprogress=e=>{if(e.lengthComputable)bar.value=e.loaded/e.total*100};
+ function failed(message){
+ info.textContent=message;el('intro').textContent='Передача не завершена';
+ send.disabled=false;el('choices').hidden=false;bar.hidden=true;
+ }
+ req.onerror=()=>failed('Проверьте сеть и отсканируйте новый QR-код на ПК.');
+ req.onload=()=>{
+ if(req.status!==201){failed(req.status===507?'На ПК мало свободного места.':'Не удалось принять файл. Проверьте остров на ПК.');return}
+ el('intro').textContent='Файл передан';info.textContent=selected.name;
+ bar.hidden=send.hidden=true;el('help').textContent='Для следующего файла откройте новый QR-код на компьютере.';
+ };
+ req.send(selected);
+};
+</script></body></html>

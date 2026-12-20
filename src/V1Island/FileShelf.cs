@@ -27,7 +27,9 @@ internal sealed partial class IslandWindow
         var shortcut = shelfFiles.Length == 0
             ? Ui.Button("Открыть полку файлов", () => Open(Page.Files), FileGlyph)
             : FileDragButton($"{shelfFiles.Length}", "Файлы на полке", shelfFiles, () => Open(Page.Files));
-        shortcut.Margin = new Thickness(0, 0, 9, 0);
+        shortcut.Padding = new Thickness(5, 0, 5, 0);
+        shortcut.MinWidth = 28;
+        shortcut.Margin = new Thickness(0, 0, 7, 0);
         shortcut.VerticalAlignment = VerticalAlignment.Center;
         return Ui.Split(CompactView(), shortcut);
     }
@@ -36,12 +38,14 @@ internal sealed partial class IslandWindow
     {
         var content = Ui.Stack();
         var heading = Ui.Stack(Ui.Text("Полка файлов", 17, true),
-            Ui.Text(shelfFiles.Length == 0 ? "Перетащите сюда файлы или папки" : "Перетащите файл из списка в нужное приложение", 12, quiet: true));
+            Ui.Text(shelfFiles.Length == 0 ? "Перетащите сюда файлы или папки" : "Перетащите файл в нужное приложение", 12, quiet: true));
         var icon = Ui.Tile(FileGlyph, size: 36);
         icon.Margin = new Thickness(0, 0, 10, 0);
         DockPanel.SetDock(icon, Dock.Left);
         var introduction = new DockPanel { Children = { icon, heading } };
-        content.Children.Add(Ui.Card(introduction));
+        var receive = Ui.Button("Принять с телефона · QR", () => Open(Page.Receive));
+        Ui.Primary(receive);
+        content.Children.Add(Ui.Card(Ui.Split(introduction, Ui.Row(Ui.Button("Снимок области", Screenshot, Glyph.Camera), receive))));
         if (shelfFiles.Length == 0) return content;
 
         var all = FileDragButton("Перетащить все", "Перетащить или скопировать все файлы", shelfFiles, () => CopyShelfFiles(shelfFiles));
@@ -57,7 +61,11 @@ internal sealed partial class IslandWindow
             var remove = Ui.Button($"Убрать с полки: {name}",
                 () => UpdateShelf(shelfFiles.Where(item => !StringComparer.OrdinalIgnoreCase.Equals(item, path)).ToArray()), Glyph.Close);
             remove.Margin = new Thickness(5, 0, 0, 0);
-            content.Children.Add(Ui.Card(Ui.Split(file, remove), true));
+            var pin = Ui.Button("Добавить в избранное", () => AddFavorite(path), "\uE734");
+            pin.Margin = new Thickness(5, 0, 0, 0);
+            var row = Ui.Stack(Ui.Split(file, new StackPanel { Orientation = Orientation.Horizontal, Children = { pin, remove } }));
+            if (File.Exists(path)) row.Children.Add(FileActions(path));
+            content.Children.Add(Ui.Card(row, true));
         }
         return content;
     }

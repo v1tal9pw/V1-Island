@@ -100,7 +100,7 @@ internal sealed class MediaService : IDisposable
 
     private bool IsPlaying => session?.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
 
-    private async Task ReadTrack(bool announce)
+    private async Task ReadTrack(bool announce, int retry = 0)
     {
         if (session is not { } current) return;
         int request = ++revision;
@@ -130,24 +130,42 @@ internal sealed class MediaService : IDisposable
                     accent = Color.FromRgb((byte)(70 + pixels[2] * .7), (byte)(92 + pixels[1] * .63), (byte)(110 + pixels[0] * .55));
                 }
             }
-            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or NotSupportedException or ArgumentException) { }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or NotSupportedException or ArgumentException or UnauthorizedAccessException) { }
             if (request != revision || disposed || current != session) return;
             // Some players replace the Windows media session when Next is pressed.
             // Keep the last nonempty metadata across that brief disconnect.
             var song = (Source: current.SourceAppUserModelId, Title: props.Title, Artist: props.Artist);
             bool samePlayer = lastSong?.Source == song.Source;
             bool different = lastSong != song;
+            if (!different && artwork == null && Current is { Art: not null } previous)
+            {
+                artwork = previous.Art;
+                accent = previous.Accent;
+            }
+            if (retry > 0 && !different && artwork == null)
+            {
+                _ = RetryArtworkAsync(request, retry);
+                return;
+            }
             Current = string.IsNullOrWhiteSpace(props.Title) ? null : new(props.Title, props.Artist, artwork, accent, IsPlaying);
             lastPlaying = IsPlaying;
             if (Current != null) lastSong = song;
             if ((announce || samePlayer) && different && Current is { } track)
                 Notify?.Invoke(new("Музыка", track.Title, track.Artist, Glyph.Music, Key: "track"));
             Changed?.Invoke();
+            if (Current is { Art: null }) _ = RetryArtworkAsync(request, retry);
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
         {
             if (request == revision && !disposed) Changed?.Invoke();
         }
+    }
+
+    private async Task RetryArtworkAsync(int request, int retry)
+    {
+        if (retry >= 4) return;
+        await Task.Delay(100 << retry);
+        if (!disposed && revision == request) await ReadTrack(false, retry + 1);
     }
 
     internal (TimeSpan Position, TimeSpan Duration, TimeSpan Start) Timeline()
@@ -171,6 +189,7 @@ internal sealed class MediaService : IDisposable
         if (session is not { } target) return false;
         try
         {
+            if (command == "pause") return !IsPlaying || await target.TryPauseAsync();
             if (command == "prev") return CanBack && await target.TrySkipPreviousAsync();
             if (command == "next") return CanNext && await target.TrySkipNextAsync();
             if (command == "seek")

@@ -56,6 +56,10 @@ public partial class App : Application
         if (island == null) return;
         var menu = new Wf.ContextMenuStrip();
         menu.Items.Add("Открыть большую панель", null, (_, _) => island.Open());
+        menu.Items.Add("Избранное", null, (_, _) => island.Open(Page.Favorites));
+        menu.Items.Add("Снимок области", null, (_, _) => island.Screenshot());
+        menu.Items.Add("Таймер сна", null, (_, _) => island.Open(Page.Sleep));
+        menu.Items.Add("Нагрузка ПК", null, (_, _) => island.Open(Page.Performance));
         menu.Items.Add("Настройки", null, (_, _) => island.OpenSettings());
         menu.Items.Add("Не беспокоить", null, (_, _) => island.ToggleDoNotDisturb());
         menu.Items.Add("Выход", null, (_, _) => Shutdown());

@@ -6,9 +6,11 @@ using NAudio.CoreAudioApi.Interfaces;
 namespace V1Island;
 
 internal sealed record Endpoint(string Id, string Name);
+internal sealed record AppSession(uint Id, string Name, double Volume, bool Muted, string Output, string OutputId, bool Active);
 internal sealed class AudioService : IMMNotificationClient, IDisposable
 {
     private readonly MMDeviceEnumerator enumerator = new();
+    private readonly AppAudioRouting routing = new();
     private MMDevice? output;
     private MMDevice? input;
     private string? outputId;
@@ -166,36 +168,67 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         });
     }
 
-    internal (uint Id, string Name, double Volume)[] Mixer() => EachSession(s =>
+    internal AppSession[] Mixer()
     {
-        uint pid = s.GetProcessID;
-        return (Id: pid, Name: ProcessLabel(pid), Volume: (double)s.SimpleAudioVolume.Volume * 100);
-    }).Where(s => s.Id != 0).DistinctBy(s => s.Id).ToArray();
+        var apps = new List<AppSession>();
+        EachSession((session, device) =>
+        {
+            uint pid = session.GetProcessID;
+            if (pid == 0 || session.State == AudioSessionState.AudioSessionStateExpired) return;
+            apps.Add(new AppSession(pid, ProcessLabel(pid), session.SimpleAudioVolume.Volume * 100,
+                session.SimpleAudioVolume.Mute, device.FriendlyName, device.ID,
+                session.State == AudioSessionState.AudioSessionStateActive));
+        });
+        // After migration Windows may keep the previous inactive session alive.
+        return apps.OrderByDescending(s => s.Active).DistinctBy(s => s.Id)
+            .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
 
-    internal void SetAppVolume(uint pid, double value) => EachSession(s =>
+    internal string? AppOutput(uint pid) => Read(() => routing.Get(pid));
+
+    internal bool RouteApp(AppSession app, string? endpoint) => Read(() =>
     {
-        if (s.GetProcessID == pid) s.SimpleAudioVolume.Volume = (float)Math.Clamp(value / 100, 0, 1);
+        if (app.Id == 0 || ProcessLabel(app.Id) != app.Name || app.Name == $"PID {app.Id}") return false;
+        if (endpoint != null && !Endpoints(DataFlow.Render).Any(d => d.Id == endpoint)) return false;
+        routing.Set(app.Id, endpoint);
         return true;
     });
 
-    private List<T> EachSession<T>(Func<AudioSessionControl, T> action) => Read(() =>
+    internal void MuteApp(uint pid, bool mute) => EachSession((session, _) =>
     {
-        var result = new List<T>();
-        if (output == null) return result;
-        output.AudioSessionManager.RefreshSessions();
-        var sessions = output.AudioSessionManager.Sessions;
-        for (int i = 0; i < sessions.Count; ++i)
+        if (session.GetProcessID == pid) session.SimpleAudioVolume.Mute = mute;
+    });
+
+    internal void SetAppVolume(uint pid, double value) => EachSession((session, _) =>
+    {
+        if (session.GetProcessID == pid) session.SimpleAudioVolume.Volume = (float)Math.Clamp(value / 100, 0, 1);
+    });
+
+    private void EachSession(Action<AudioSessionControl, MMDevice> action)
+    {
+        var devices = Read(() => enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active));
+        if (devices == null) return;
+        foreach (var device in devices)
         {
-            using var session = sessions[i];
-            result.Add(action(session));
+            using (device) Read(() =>
+            {
+                var manager = device.AudioSessionManager;
+                manager.RefreshSessions();
+                var sessions = manager.Sessions;
+                for (int i = 0; i < sessions.Count; ++i)
+                {
+                    using var session = sessions[i];
+                    Read(() => { action(session, device); return true; });
+                }
+                return true;
+            });
         }
-        return result;
-    }) ?? [];
+    }
 
     private static string ProcessLabel(uint pid)
     {
         try { using var process = Process.GetProcessById((int)pid); return process.ProcessName; }
-        catch (ArgumentException) { return $"PID {pid}"; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return $"PID {pid}"; }
     }
 
     private static T? Read<T>(Func<T> action)
@@ -219,6 +252,7 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         if (input != null) input.AudioEndpointVolume.OnVolumeNotification -= InputChanged;
         output?.Dispose();
         input?.Dispose();
+        routing.Dispose();
         enumerator.Dispose();
     }
 

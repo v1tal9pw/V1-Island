@@ -10,6 +10,19 @@
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
     </Style>
+    <Style TargetType="ToolTip">
+        <Setter Property="Background" Value="#FA192230"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="MaxWidth" Value="360"/>
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
+            <Border CornerRadius="8" Padding="10,7" BorderThickness="1" BorderBrush="#485F728F"
+                    Background="{TemplateBinding Background}">
+                <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                           TextWrapping="Wrap" FontSize="12" MaxHeight="160"/>
+            </Border>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style TargetType="Button">
         <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI"/>
         <Setter Property="Foreground" Value="{StaticResource Ink}"/>
@@ -17,13 +30,15 @@
         <Setter Property="Background" Value="#14B5CDFF"/>
         <Setter Property="BorderBrush" Value="#10CFDDFB"/>
         <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="Padding" Value="10,4"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
             <Border x:Name="Surface" CornerRadius="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
                 <Grid>
                     <Border x:Name="Hover" CornerRadius="8" Background="#38B5CDFF" Opacity="0"/>
-                    <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center" RecognizesAccessKey="True"/>
+                    <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="True"/>
                 </Grid>
             </Border>
             <ControlTemplate.Triggers>
@@ -42,13 +57,30 @@
         <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
         <Setter Property="Padding" Value="10,7"/>
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
             <Border x:Name="Surface" CornerRadius="9" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
-                <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                <ScrollViewer x:Name="PART_ContentHost"/>
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
                 <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".4"/></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="PasswordBox">
+        <Setter Property="Background" Value="#141A23"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="PasswordBox">
+            <Border x:Name="Surface" CornerRadius="9" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
+                <ScrollViewer x:Name="PART_ContentHost" Margin="10,6" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -58,17 +90,26 @@
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-            <StackPanel Orientation="Horizontal" Background="Transparent">
-                <Border x:Name="Surface" Width="18" Height="18" CornerRadius="5" Background="#192332" BorderBrush="#73839C" BorderThickness="1" VerticalAlignment="Center">
-                    <TextBlock x:Name="Check" Text="✓" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" Visibility="Collapsed"/>
+            <Grid Background="Transparent" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border x:Name="Surface" Width="18" Height="18" CornerRadius="5" Background="#192332"
+                        BorderBrush="#73839C" BorderThickness="1" VerticalAlignment="Center">
+                    <Path x:Name="Check" Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" Data="M 1.5,6 L 4.7,9.2 L 10.5,2.8" Visibility="Collapsed"/>
                 </Border>
-                <ContentPresenter Margin="8,2,0,2" VerticalAlignment="Center"/>
-            </StackPanel>
+                <ContentPresenter Grid.Column="1" Margin="10,3,0,3" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+            </Grid>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsChecked" Value="True">
                     <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Accent}"/>
+                    <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                     <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
                 </Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#CBDDFF"/></Trigger>
                 <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="White"/></Trigger>
                 <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".4"/></Trigger>
             </ControlTemplate.Triggers>
@@ -136,7 +177,7 @@
             <Track x:Name="PART_Track" IsDirectionReversed="True" Focusable="False">
                 <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
                 <Track.Thumb><Thumb MinHeight="20">
-                    <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Margin="2,0,1,0" Background="#566579" CornerRadius="2"/></ControlTemplate></Thumb.Template>
+                    <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Width="5" HorizontalAlignment="Center" Background="#66768D" CornerRadius="2.5"/></ControlTemplate></Thumb.Template>
                 </Thumb></Track.Thumb>
                 <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
             </Track>

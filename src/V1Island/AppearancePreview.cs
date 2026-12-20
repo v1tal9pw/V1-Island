@@ -1,24 +1,117 @@
+﻿using System.Windows.Interop;
+
 namespace V1Island;
+
+internal sealed partial class IslandWindow
+{
+    // A separate visual tree keeps the preview's control references and layout
+    // independent. Only the main island registers hooks and starts services.
+    internal IslandWindow(IslandWindow source, nint behind)
+    {
+        (store, countdown, media, audio, system, extras, prefs) =
+            (source.store, source.countdown, source.media, source.audio, source.system, source.extras, source.prefs);
+        Title = "Предпросмотр V1 Island";
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = ShowActivated = false;
+        IsHitTestVisible = false;
+        Content = glass;
+        glass.Child = layers;
+        layers.SizeChanged += (_, _) => AlignViews();
+        motion = new IslandMotion(this, glass, behind);
+        hwnd = new WindowInteropHelper(this).EnsureHandle();
+        Native.MakeClickThrough(hwnd);
+    }
+
+    private Track? previewTrack;
+    private bool previewTimer;
+    internal double PreviewHeight { get; private set; }
+    internal IslandSurface PreviewSurface => glass;
+
+    internal void UpdatePreview(IslandWindow source, bool panel, bool rebuild, bool show, Brush accent, bool notifications, bool other)
+    {
+        var next = notifications ? IslandState.Notification : panel ? IslandState.Dashboard : IslandState.Compact;
+        var screen = Display;
+        double dpi = Native.ScreenScale(screen);
+        double width = panel ? prefs.DashboardWidth : CapsuleWidth;
+        double height = panel ? prefs.DashboardHeight : 42 * prefs.CapsuleScale;
+        if (notifications) (width, height) = prefs.NoticeSize(!other);
+        double zoom = prefs.FitScale(screen, dpi, width, height, notifications ? prefs.NoticeMultiplier(!other) : 1);
+        double radius = notifications ? 14 : panel ? prefs.Radius : prefs.CapsuleRadius;
+        sleepDue = source.sleepDue;
+        shutdownWhenDue = source.shutdownWhenDue;
+        opened = panel;
+        page = Page.Dashboard;
+        if (rebuild || state != next || previewTrack != media.Current || previewTimer != (countdown.State != null)
+            || shelfFiles != source.shelfFiles)
+        {
+            state = next;
+            previewTrack = media.Current;
+            previewTimer = countdown.State != null;
+            shelfFiles = source.shelfFiles;
+            ResetViewReferences();
+            layers.Children.Clear();
+            glass.Resources["Accent"] = accent;
+            FrameworkElement content;
+            if (notifications)
+            {
+                var notice = other
+                    ? new Notice("Звук", "Громкость", "65%", Glyph.Volume, Progress: .65)
+                    : new Notice("Музыка", previewTrack?.Title ?? "Название трека",
+                        previewTrack?.Artist ?? "Исполнитель", Glyph.Music, Key: "track");
+                content = NotificationView(notice);
+            }
+            else content = panel ? PanelView(0) : CompactWithShelf();
+            layers.Children.Add(new Border { Child = content });
+        }
+        var view = (Border)layers.Children[0];
+        if (panel && prefs.AutoTiles)
+        {
+            UpdateLiveValues();
+            WriteWeather();
+            height = FitDashboard(view.Child, width, zoom);
+        }
+        PreviewHeight = height * zoom;
+        view.Width = Math.Max(0, width - 2 / zoom);
+        view.Height = Math.Max(0, height - 2 / zoom);
+        view.RenderTransform = new ScaleTransform(zoom, zoom);
+        AlignViews();
+        GlassMaterial.Apply(glass, prefs);
+        UpdateLiveValues();
+        UpdateSleepLabels();
+        if (panel) _ = RefreshExtras();
+        if (show)
+            motion.Move(hwnd, screen.Bounds, dpi, prefs.Horizontal / 100, prefs.Flare,
+                width * zoom, height * zoom, radius * zoom, 0, prefs.Transition);
+        else Hide();
+    }
+}
 
 internal sealed class AppearancePreview : DockPanel
 {
     private readonly Preferences prefs;
-    private readonly IslandSurface sample = new() { IsHitTestVisible = false };
+    private readonly IslandWindow source;
+    private readonly Window settings;
     private readonly Grid stage = new() { ClipToBounds = true };
+    private readonly Border sample;
+    private readonly Border mirror = new() { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top };
     private readonly TextBlock dimensions = Ui.Text("", 11, quiet: true);
     private readonly Button compact, dashboard;
     private readonly Brush inactive = Ui.Solid(26, 181, 205, 255);
     private readonly SolidColorBrush accent = new();
-    private bool panel;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private bool panel, widgets, notifications, other;
+    private IslandWindow? desktop;
 
-    internal AppearancePreview(Preferences prefs)
+    internal AppearancePreview(Preferences prefs, Window settings, IslandWindow source)
     {
-        this.prefs = prefs;
+        (this.prefs, this.settings, this.source) = (prefs, settings, source);
         Margin = new Thickness(0, 0, 0, 10);
         compact = Ui.Button("Капсула", () => Refresh(false));
         dashboard = Ui.Button("Панель", () => Refresh(true));
-        var buttons = Ui.Row(compact, dashboard);
-        var header = Ui.Split(dimensions, buttons);
+        var header = Ui.Split(dimensions, Ui.Row(compact, dashboard));
         SetDock(header, Dock.Top);
         Children.Add(header);
         var sky = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, .6) };
@@ -26,89 +119,91 @@ internal sealed class AppearancePreview : DockPanel
         sky.GradientStops.Add(new GradientStop(Color.FromRgb(75, 135, 168), .36));
         sky.GradientStops.Add(new GradientStop(Color.FromRgb(109, 87, 155), .68));
         sky.GradientStops.Add(new GradientStop(Color.FromRgb(40, 35, 75), 1));
-        var frame = new Border { Background = sky, CornerRadius = new CornerRadius(10), Child = stage };
+        sample = new Border { Background = sky, CornerRadius = new CornerRadius(10), Child = stage };
+        Children.Add(sample);
         stage.Height = 125;
-        Children.Add(frame);
+        stage.Children.Add(mirror);
         stage.SizeChanged += (_, _) => Resize();
-        sample.VerticalAlignment = VerticalAlignment.Top;
-        sample.HorizontalAlignment = HorizontalAlignment.Center;
-        stage.Children.Add(sample);
         SampleAccent(prefs.Accent);
-        sample.Child = Capsule();
+        timer.Tick += (_, _) => Update(false);
+        IsVisibleChanged += (_, _) => Update(true);
+        settings.Activated += (_, _) => Update(true);
+        settings.Deactivated += (_, _) => Update(false);
+        source.IsVisibleChanged += SourceVisibilityChanged;
+        settings.Closed += (_, _) =>
+        {
+            source.IsVisibleChanged -= SourceVisibilityChanged;
+            timer.Stop();
+            mirror.Background = null;
+            desktop?.Close();
+            desktop = null;
+        };
     }
 
-    internal void FitWindow(double height) => stage.Height = Math.Clamp((height - 300) * .55, 62, 180);
+    private void SourceVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args) => Update(true);
 
+    internal void FitWindow(double height) => stage.Height = Math.Clamp((height - 300) * .55, 62, 180);
     internal void SampleAccent(string hex) => accent.Color = (Color)ColorConverter.ConvertFromString(hex);
+
+    internal void ShowSection(bool appearance, bool showWidgets, bool showNotifications)
+    {
+        widgets = showWidgets;
+        notifications = showNotifications;
+        sample.Visibility = notifications ? Visibility.Visible : Visibility.Collapsed;
+        LastChildFill = notifications;
+        other = false;
+        compact.Content = notifications ? "Трек" : "Капсула";
+        dashboard.Content = notifications ? "Другие" : "Панель";
+        System.Windows.Automation.AutomationProperties.SetName(compact, (string)compact.Content);
+        System.Windows.Automation.AutomationProperties.SetName(dashboard, (string)dashboard.Content);
+        Visibility = appearance || notifications ? Visibility.Visible : Visibility.Collapsed;
+        Update(true);
+    }
 
     internal void Refresh(bool? showPanel = null)
     {
-        if (showPanel.HasValue && showPanel.Value != panel)
+        bool changed = showPanel.HasValue && showPanel.Value != (notifications ? other : panel);
+        if (notifications) other = showPanel ?? other;
+        else panel = showPanel ?? panel;
+        Update(changed || widgets);
+    }
+
+    private void Update(bool rebuild)
+    {
+        timer.IsEnabled = (IsVisible || widgets) && settings.IsActive;
+        if (!timer.IsEnabled)
         {
-            panel = showPanel.Value;
-            sample.Child = panel ? PanelSample() : Capsule();
+            desktop?.Hide();
+            return;
         }
-        compact.Background = panel ? inactive : accent;
-        dashboard.Background = panel ? accent : inactive;
-        GlassMaterial.Apply(sample, prefs);
+        if (desktop == null)
+        {
+            desktop = new IslandWindow(source, new WindowInteropHelper(settings).Handle);
+            mirror.Background = new VisualBrush(desktop.PreviewSurface) { Stretch = Stretch.Uniform };
+        }
+        bool second = notifications ? other : panel;
+        compact.Background = second ? inactive : accent;
+        dashboard.Background = second ? accent : inactive;
+        desktop.UpdatePreview(source, !notifications && (panel || widgets), rebuild, !source.IsVisible, accent, notifications, other);
         Resize();
     }
 
     private void Resize()
     {
-        if (stage.ActualWidth <= 0 || stage.ActualHeight <= 0) return;
-        double w = (panel ? prefs.DashboardWidth : 372 * prefs.CapsuleScale) * prefs.Scale;
-        double h = (panel ? prefs.DashboardHeight : 42 * prefs.CapsuleScale) * prefs.Scale;
-        double wing = prefs.Flare;
-        double radius = (panel ? prefs.Radius : prefs.CapsuleRadius) * prefs.Scale;
-        double fit = Math.Min((stage.ActualWidth - 12) / (w + 2 * wing), (stage.ActualHeight - 6) / h);
-        double scale = Math.Max(.01, Math.Min(panel ? stage.ActualHeight / 650 : stage.ActualWidth / 540, fit));
-        sample.Width = w + 2 * wing;
-        sample.Height = h;
-        sample.SetShape(wing, wing, radius);
-        sample.LayoutTransform = new ScaleTransform(scale, scale);
-        ((FrameworkElement)sample.Child).LayoutTransform = new ScaleTransform(prefs.Scale, prefs.Scale);
-        dimensions.Text = $"{w:0} × {h:0} DIP";
-    }
-
-    private FrameworkElement Capsule()
-    {
-        var controls = Ui.Row(Ui.Icon(Glyph.Previous), Ui.Icon(Glyph.Pause, 16, accent), Ui.Icon(Glyph.Next), Ui.Icon(Glyph.Note));
-        foreach (FrameworkElement icon in controls.Children) icon.Margin = new Thickness(7, 0, 7, 0);
-        var row = new DockPanel { Margin = new Thickness(9, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        DockPanel.SetDock(controls, Dock.Right);
-        row.Children.Add(controls);
-        row.Children.Add(Ui.Tile(Glyph.Music, accent, 26).WithMargin(new Thickness(0, 0, 9, 0)));
-        row.Children.Add(Ui.Text("Сейчас играет", 12, true));
-        return row;
-    }
-
-    private FrameworkElement PanelSample()
-    {
-        var grid = new Grid { Margin = new Thickness(16) };
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition());
-        grid.RowDefinitions.Add(new RowDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        var title = Ui.Split(Ui.Text("Большая панель", 21, true), Ui.Icon(Glyph.Settings, 20));
-        Grid.SetColumnSpan(title, 2);
-        grid.Children.Add(title);
-        void Card(int column, int row, string label, string glyph, string detail)
-        {
-            var stack = Ui.Stack(Ui.Split(Ui.Text(label, 22, true), Ui.Icon(glyph, 25, accent)),
-                Ui.Text(detail, 18, quiet: true).WithMargin(new Thickness(0, 12, 0, 12)),
-                new Border { Height = 7, CornerRadius = new CornerRadius(4), Background = accent, Width = 104, HorizontalAlignment = HorizontalAlignment.Left });
-            var card = Ui.Card(stack);
-            card.Margin = new Thickness(5, 9, 5, 0);
-            Grid.SetRow(card, row);
-            Grid.SetColumn(card, column);
-            grid.Children.Add(card);
-        }
-        Card(0, 1, "Музыка", Glyph.Music, "Сейчас играет");
-        Card(1, 1, "Звук", Glyph.Volume, "Громкость");
-        Card(0, 2, "Таймер", Glyph.Timer, "25 минут");
-        Card(1, 2, "Заметки", Glyph.Note, "Быстрая заметка");
-        return grid;
+        if (notifications && (stage.ActualWidth <= 0 || stage.ActualHeight <= 0)) return;
+        var screen = prefs.Display();
+        double width = panel ? prefs.DashboardWidth : source.CapsuleWidth;
+        double height = panel ? prefs.DashboardHeight : 42 * prefs.CapsuleScale;
+        if (notifications) (width, height) = prefs.NoticeSize(!other);
+        double zoom = prefs.FitScale(screen, Native.ScreenScale(screen), width, height,
+            notifications ? prefs.NoticeMultiplier(!other) : 1);
+        double shownHeight = panel && !notifications && desktop != null ? desktop.PreviewHeight : height * zoom;
+        dimensions.Text = $"{width * zoom:0} × {shownHeight:0} DIP";
+        if (!notifications) return;
+        double w = width * zoom + 2 * prefs.Flare, h = height * zoom;
+        double fit = Math.Min((stage.ActualWidth - 12) / w, (stage.ActualHeight - 6) / h);
+        double scale = Math.Max(.01, Math.Min(stage.ActualWidth / 540, fit));
+        mirror.Width = w * scale;
+        mirror.Height = h * scale;
     }
 }

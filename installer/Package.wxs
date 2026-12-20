@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-    <Package Name="V1 Island" Manufacturer="V1 Island" Language="1049" Version="1.0.11" Scope="perUser"
+    <Package Name="V1 Island" Manufacturer="V1 Island" Language="1049" Version="1.0.19" Scope="perUser"
              UpgradeCode="b6d84fb3-a55f-448e-98bf-a3fa7f54e594">
         <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия V1 Island." AllowSameVersionUpgrades="yes"/>
         <Launch Condition="Installed OR (VersionNT64 AND WINDOWSBUILD &gt;= 22000)" Message="Требуется Windows 11 x64."/>

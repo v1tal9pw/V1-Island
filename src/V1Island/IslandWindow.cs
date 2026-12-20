@@ -6,7 +6,7 @@ using Microsoft.Win32;
 namespace V1Island;
 
 internal enum IslandState { Idle, Compact, Notification, Expanded, Dashboard }
-internal enum Page { Home, Player, Timer, Notes, Audio, Files, Dashboard }
+internal enum Page { Home, Player, Timer, Notes, Audio, Files, Buffer, Studio, Dashboard, Receive, Favorites, Sleep, Performance }
 
 internal sealed partial class IslandWindow : Window
 {
@@ -16,7 +16,7 @@ internal sealed partial class IslandWindow : Window
     private readonly AudioService audio;
     private readonly SystemService system;
     private readonly Extras extras;
-    private readonly DispatcherTimer pointer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly DispatcherTimer pointer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(25) };
     private readonly DispatcherTimer maintenance = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer live = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer expiration = new(DispatcherPriority.Background);
@@ -29,6 +29,7 @@ internal sealed partial class IslandWindow : Window
     private nint hwnd, usb;
     private bool opened, hiddenByGame, expandedHover, stopping, hotkeyRegistered, revealRequiresExit;
     private long? enteredEdge, leftPreview;
+    private bool anticipating;
     private System.Drawing.Rectangle revealZone, dropZone;
     private const int DropWidth = 420, DropHeight = 132;
     private bool dropPreview, dragFromOutside;
@@ -82,7 +83,7 @@ internal sealed partial class IslandWindow : Window
         MouseUp += async (_, e) =>
         {
             if (e.ChangedButton == MouseButton.Middle) { e.Handled = true; await ControlMedia("toggle"); }
-            if ((expandedHover || activeNotice?.Key == "track") && !opened && e.ChangedButton == MouseButton.Left) { e.Handled = true; Open(); }
+            if ((expandedHover || activeNotice?.Key == "track") && !opened && e.ChangedButton == MouseButton.Left) { e.Handled = true; Open(prefs.ClickTarget.Page); }
             if (e.ChangedButton == MouseButton.Right && (!opened || e.OriginalSource is not TextBox))
             {
                 e.Handled = true;
@@ -91,7 +92,7 @@ internal sealed partial class IslandWindow : Window
         };
         Deactivated += (_, _) =>
         {
-            if (opened && !draggingShelfFiles && !(layers.IsMouseOver || context?.IsOpen == true)) Collapse();
+            if (opened && !choosingFavorite && !draggingShelfFiles && !(layers.IsMouseOver || context?.IsOpen == true)) Collapse();
         };
         PreviewKeyDown += (_, e) =>
         {
@@ -100,12 +101,11 @@ internal sealed partial class IslandWindow : Window
             Collapse();
         };
         expiration.Tick += (_, _) => EndNotice();
-        maintenance.Tick += (_, _) => Maintain();
-        live.Tick += (_, _) => { UpdateLiveValues(); _ = RefreshExtras(); };
+        maintenance.Tick += async (_, _) => { Maintain(); await CheckSleep(); };
+        live.Tick += (_, _) => { UpdateLiveValues(); _ = RefreshExtras(); ResizeDashboard(); };
     }
 
-    private Wf.Screen Display => Wf.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == prefs.Monitor) ??
-        Wf.Screen.PrimaryScreen ?? Wf.Screen.AllScreens[0];
+    private Wf.Screen Display => prefs.Display();
 
     internal void Start()
     {
@@ -166,7 +166,7 @@ internal sealed partial class IslandWindow : Window
             case Native.ProcessExitMessage:
                 Dispatcher.BeginInvoke(() => { Stop(); Application.Current.Shutdown(); });
                 break;
-            case Native.RawInputMessage when opened && !draggingShelfFiles && Native.MousePressed(l):
+            case Native.RawInputMessage when opened && !choosingFavorite && !draggingShelfFiles && Native.MousePressed(l):
                 if (context?.IsOpen != true && Mouse.Captured == null && Native.GetCursorPos(out var cursor) && Native.WindowFromPoint(cursor) != hwnd)
                     Dispatcher.BeginInvoke(Collapse);
                 break;
@@ -185,6 +185,8 @@ internal sealed partial class IslandWindow : Window
     {
         if (stopping) return;
         stopping = true;
+        share?.Dispose();
+        receiving?.Cancel();
         pointer.Stop();
         maintenance.Stop();
         live.Stop();
@@ -199,13 +201,13 @@ internal sealed partial class IslandWindow : Window
     private DateTime forceUntil;
     private void Maintain()
     {
-        bool suppress = prefs.GameMode && DateTime.UtcNow > forceUntil && Native.Fullscreen(hwnd, Display);
+        bool suppress = prefs.GameMode && settings?.IsActive != true && DateTime.UtcNow > forceUntil && Native.Fullscreen(hwnd, Display);
         if (suppress != hiddenByGame)
         {
             hiddenByGame = suppress;
             if (suppress)
             {
-                dragFromOutside = dropPreview = opened = expandedHover = false;
+                anticipating = dragFromOutside = dropPreview = opened = expandedHover = false;
                 Native.WatchMouse(hwnd, false);
                 activeNotice = null;
                 queue.Clear();
@@ -227,7 +229,7 @@ internal sealed partial class IslandWindow : Window
 
     private void TrackPointer()
     {
-        if (opened || draggingShelfFiles || hiddenByGame || settings?.IsVisible == true || !Native.GetCursorPos(out var point)) return;
+        if (capturing || opened || draggingShelfFiles || hiddenByGame || !Native.GetCursorPos(out var point)) return;
 
         bool pressed = Native.GetAsyncKeyState(1) < 0;
         bool insideDrop = dropZone.Contains(point.X, point.Y);
@@ -261,12 +263,27 @@ internal sealed partial class IslandWindow : Window
             if (!inRevealZone)
             {
                 enteredEdge = null;
+                if (anticipating)
+                {
+                    anticipating = false;
+                    Render();
+                }
                 revealRequiresExit = false;
                 return;
             }
             if (revealRequiresExit) return;
-            enteredEdge ??= now;
+            if (enteredEdge == null)
+            {
+                enteredEdge = now;
+                // Show only a shallow lip while waiting for intentional hover.
+                if (prefs.HoverDelay >= 100 && MotionScale > 0 && prefs.OpenDuration > 0 && !pressed)
+                {
+                    anticipating = true;
+                    Render();
+                }
+            }
             if (now - enteredEdge < prefs.HoverDelay) return;
+            anticipating = false;
             expandedHover = true;
             leftPreview = null;
             Render();
@@ -293,6 +310,7 @@ internal sealed partial class IslandWindow : Window
             forceUntil = DateTime.UtcNow.AddSeconds(3);
             hiddenByGame = false;
         }
+        if (nextPage != Page.Dashboard) tileEditor = null;
         if (!opened) Native.WatchMouse(hwnd, true);
         dragFromOutside = dropPreview = false;
         opened = true;
@@ -313,15 +331,16 @@ internal sealed partial class IslandWindow : Window
 
     private void Dismiss()
     {
+        tileEditor = null;
         dropPreview = dragFromOutside = false;
-        opened = expandedHover = false;
+        anticipating = opened = expandedHover = false;
         revealRequiresExit = true;
         enteredEdge = leftPreview = null;
         activeNotice = null;
         expiration.Stop();
         queue.Clear();
         Native.WatchMouse(hwnd, false);
-        Keyboard.ClearFocus();
+        if (IsKeyboardFocusWithin) Keyboard.ClearFocus();
         Render();
     }
 
@@ -331,6 +350,10 @@ internal sealed partial class IslandWindow : Window
         context = new ContextMenu { PlacementTarget = glass, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
         (string Label, Action Run)[] items = [
             ("Домой", () => Open(Page.Home)), ("Большая панель", () => Open(Page.Dashboard)),
+            ("Избранное", () => Open(Page.Favorites)),
+            ("Снимок области", Screenshot),
+            ("Таймер сна", () => Open(Page.Sleep)),
+            ("Нагрузка ПК", () => Open(Page.Performance)),
             ("Настройки", OpenSettings),
             (prefs.DoNotDisturb ? "Включить уведомления" : "Не беспокоить", ToggleDoNotDisturb),
             ("Выход", () => Application.Current.Shutdown()) ];
@@ -347,7 +370,7 @@ internal sealed partial class IslandWindow : Window
     {
         if (IsVisible) Dismiss();
         if (settings is { IsVisible: true }) { settings.Activate(); return; }
-        settings = new SettingsWindow(prefs, extras, ApplySettings, () => hotkeyRegistered);
+        settings = new SettingsWindow(prefs, extras, ApplySettings, () => hotkeyRegistered, this);
         settings.Show();
         settings.Activate();
     }
@@ -394,7 +417,7 @@ internal sealed partial class IslandWindow : Window
 
     private void Enqueue(Notice notice)
     {
-        if (stopping || hiddenByGame || prefs.DoNotDisturb || prefs.SilentEvents.Contains(notice.Category)) return;
+        if (capturing || stopping || hiddenByGame || prefs.DoNotDisturb || prefs.SilentEvents.Contains(notice.Category)) return;
         // Keep transport buttons under the pointer while the player updates.
         if (state == IslandState.Compact && expandedHover && countdown.State == null &&
             notice.Key is "track" or "playback") return;
@@ -461,12 +484,21 @@ internal sealed partial class IslandWindow : Window
     }
 
     private IslandState State() => opened ? page == Page.Dashboard ? IslandState.Dashboard : IslandState.Expanded :
-        dropPreview ? IslandState.Compact : activeNotice != null ? IslandState.Notification : expandedHover
+        dropPreview ? IslandState.Compact : activeNotice != null ? IslandState.Notification : expandedHover || anticipating
             ? IslandState.Compact : IslandState.Idle;
 
+    internal double CapsuleWidth => (countdown.State != null ? 268d : media.Current != null ? 372d : 188d) * prefs.CapsuleScale;
+
+    private Page renderedPage;
     private void Render(bool animate = true)
     {
         if (hwnd == 0 || hiddenByGame || stopping) return;
+        if (!opened || page != Page.Receive) receiving?.Cancel();
+        if (opened || dropPreview || activeNotice != null || hiddenByGame)
+        {
+            anticipating = false;
+            enteredEdge = null;
+        }
         var previous = state;
         var target = State();
         state = target;
@@ -474,11 +506,10 @@ internal sealed partial class IslandWindow : Window
         {
             IslandState.Idle => (120d, 6d),
             IslandState.Compact when dropPreview => (DropWidth, DropHeight),
-            IslandState.Compact => ((countdown.State != null ? 268d : media.Current != null ? 372d : 188d) * prefs.CapsuleScale, 42d * prefs.CapsuleScale),
-            IslandState.Notification when activeNotice?.Key == "track" => (360d, 112d),
-            IslandState.Notification => (328d, 66d),
+            IslandState.Compact => (CapsuleWidth, 42d * prefs.CapsuleScale),
+            IslandState.Notification => prefs.NoticeSize(activeNotice?.Key == "track"),
             IslandState.Dashboard => (prefs.DashboardWidth, prefs.DashboardHeight),
-            _ => (430d, page == Page.Player ? 340d : 410d)
+            _ => (page is Page.Timer or Page.Notes or Page.Receive or Page.Favorites or Page.Sleep or Page.Performance ? 640d : 600d, page == Page.Player ? 470d : 410d)
         };
         var screen = Display;
         double dpi = Native.ScreenScale(screen);
@@ -490,11 +521,16 @@ internal sealed partial class IslandWindow : Window
             Math.Max(screen.Bounds.Left, screen.Bounds.Right - dropWidth)), screen.Bounds.Top, dropWidth, (int)Math.Round(DropHeight * dpi));
         pointer.IsEnabled = !opened;
         double radius = target switch { IslandState.Idle => 3, IslandState.Compact when dropPreview => 16, IslandState.Compact => prefs.CapsuleRadius, IslandState.Notification => 14, _ => prefs.Radius };
-        double zoom = dropPreview ? 1 : Math.Min(prefs.Scale, Math.Max(.55, Math.Min((screen.WorkingArea.Width / dpi - 12) / w, (screen.WorkingArea.Height / dpi - 12) / h)));
+        double zoom = dropPreview ? 1 : prefs.FitScale(screen, dpi, w, h,
+            target == IslandState.Notification ? prefs.NoticeMultiplier(activeNotice?.Key == "track") : 1);
         double speed = animate ? MotionScale : 0;
         double duration = (target >= previous ? prefs.OpenDuration : prefs.CloseDuration) * speed;
-        double fadeMs = Math.Min(duration * .8, 220 * speed);
-        var transition = new Duration(TimeSpan.FromMilliseconds(Math.Max(0, fadeMs)));
+        bool expanding = previous is IslandState.Compact or IslandState.Notification &&
+            target is IslandState.Dashboard or IslandState.Expanded && IsVisible && duration > 0;
+        bool navigating = opened && renderedPage != page && previous >= IslandState.Expanded;
+        renderedPage = page;
+        bool entering = previous != target || navigating;
+        double fadeMs = dropPreview || anticipating ? 0 : Math.Min(duration * .82, (entering ? 260 : 115) * speed);
 
         if (target == IslandState.Idle)
         {
@@ -512,15 +548,24 @@ internal sealed partial class IslandWindow : Window
             return;
         }
         GlassMaterial.Apply(glass, prefs);
-        layers.IsHitTestVisible = true;
+        if (entering && fadeMs > 0 && prefs.GlassEdge > 0)
+            GlassMaterial.RevealEdge(glass, duration);
+        layers.IsHitTestVisible = !anticipating;
         ResetViewReferences();
         var content = target switch
         {
+            IslandState.Compact when anticipating => new Border(),
             IslandState.Compact when dropPreview => DropView(),
             IslandState.Compact => CompactWithShelf(),
             IslandState.Notification => NotificationView(activeNotice!),
-            _ => PanelView()
+            _ => PanelView(entering && !expanding ? fadeMs : 0)
         };
+        if (target == IslandState.Dashboard && prefs.AutoTiles && tileEditor == null)
+        {
+            UpdateLiveValues();
+            WriteWeather();
+            h = FitDashboard(content, w, zoom);
+        }
         var view = new Border
         {
             Child = content,
@@ -534,7 +579,10 @@ internal sealed partial class IslandWindow : Window
         if (fadeMs > 0 && old != null)
         {
             old.IsHitTestVisible = false;
-            var fade = new DoubleAnimation(0, transition);
+            var fade = new DoubleAnimation(old.Opacity, 0, TimeSpan.FromMilliseconds(fadeMs * .48))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
             fade.Completed += (_, _) => layers.Children.Remove(old);
             old.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
         }
@@ -542,10 +590,29 @@ internal sealed partial class IslandWindow : Window
 
         layers.Children.Add(view);
         AlignViews();
-        if (fadeMs > 0 && old != null)
-            view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, transition) { EasingFunction = new QuadraticEase() });
+        if (expanding) view.Opacity = 0;
+        else if (fadeMs > 0 && old != null)
+        {
+            // Keep the zoom and the final layout fixed. Only move the painted content.
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var delay = TimeSpan.FromMilliseconds(fadeMs * .12);
+            view.Opacity = 0;
+            var appear = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(fadeMs * .85))
+                { BeginTime = delay, EasingFunction = ease };
+            view.BeginAnimation(OpacityProperty, appear);
+            if (entering)
+            {
+                var lift = new TranslateTransform();
+                content.RenderTransform = lift;
+                double travel = navigating ? 7 : target == IslandState.Compact ? 3 : 11;
+                lift.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(travel, 0, TimeSpan.FromMilliseconds(fadeMs))
+                    { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            }
+        }
         motion.Move(hwnd, screen.Bounds, dpi, prefs.Horizontal / 100, prefs.Flare, w * zoom, h * zoom, radius * zoom,
-            duration, prefs.Transition, onComplete: target == IslandState.Notification ? RestartNotice : null);
+            anticipating && duration > 0 ? prefs.HoverDelay : duration, prefs.Transition,
+            onComplete: target == IslandState.Notification ? RestartNotice : null, hint: anticipating, expandingView: expanding ? view : null);
         live.IsEnabled = opened;
         UpdateLiveValues();
         _ = RefreshExtras();
@@ -565,6 +632,15 @@ internal sealed partial class IslandWindow : Window
         if (hiddenByGame || stopping) return;
         if (dropPreview) return;
         if (opened) RefreshMediaCard();
+        else if (activeNotice is { Key: "track" } notice && notificationCover is { } cover &&
+                 media.Current is { Art: { } art } track && track.Title == notice.Title && track.Artist == notice.Detail &&
+                 (cover.Background as ImageBrush)?.ImageSource != art)
+        {
+            cover.Child = null;
+            cover.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+            cover.CornerRadius = new CornerRadius(cover.Width / 5);
+            AnimateCover(cover, Math.Min(240, prefs.OpenDuration) * MotionScale);
+        }
         else if (expandedHover && activeNotice == null) Render();
     }
 
@@ -576,13 +652,15 @@ internal sealed partial class IslandWindow : Window
     }
 }
 
-internal sealed class IslandMotion(Window window, IslandSurface border)
+internal sealed class IslandMotion(Window window, IslandSurface border, nint behind = 0)
 {
     private readonly Stopwatch clock = new();
     private (double X, double Y, double W, double H, double R) from, current, target;
     private nint hwnd;
-    private readonly TranslateTransform slide = new();
-    private double dpi = 1, duration, elapsed, startY, endY;
+    private double visibleFraction;
+    private FrameworkElement? expandingView;
+    private (double X, double Y, double W, double H, double R)? viewport;
+    private double dpi = 1, duration, elapsed, startFraction, endFraction;
     private double flare;
     private System.Drawing.Rectangle bounds;
     private double lastDpi;
@@ -592,7 +670,7 @@ internal sealed class IslandMotion(Window window, IslandSurface border)
     private (int X, int Y, int W, int H, int R)? last;
 
     internal void Move(nint handle, System.Drawing.Rectangle monitor, double scale, double center, double extension,
-        double width, double height, double radius, double milliseconds, TransitionStyle motionStyle, bool closing = false, Action? onComplete = null)
+        double width, double height, double radius, double milliseconds, TransitionStyle motionStyle, bool closing = false, Action? onComplete = null, bool hint = false, FrameworkElement? expandingView = null)
     {
         hwnd = handle;
         dpi = scale;
@@ -600,8 +678,6 @@ internal sealed class IslandMotion(Window window, IslandSurface border)
         var h = height * scale;
         var next = (Math.Clamp(monitor.Left + center * monitor.Width - w / 2, monitor.Left, Math.Max(monitor.Left, monitor.Right - w)),
             (double)monitor.Top, w, h, radius * scale);
-        // Move the glass inside a clipped window so it never crosses onto a monitor above.
-        if (border.RenderTransform != slide) border.RenderTransform = slide;
         if (bounds != monitor || flare != extension)
         {
             bounds = monitor;
@@ -612,30 +688,39 @@ internal sealed class IslandMotion(Window window, IslandSurface border)
         {
             Stop();
             current = next;
-            slide.Y = -height;
+            visibleFraction = 0;
             Paint();
             window.Show();
         }
         if (closing && window.IsVisible) next = current;
-        double offset = closing ? -next.Item4 / dpi : 0;
-        if (clock.IsRunning && next == target && endY == offset && milliseconds >= 1)
+        double destination = closing ? 0 : hint ? .22 : 1;
+        if (clock.IsRunning && next == target && endFraction == destination && milliseconds >= 1)
         {
             completed = onComplete;
             return;
         }
+        if (!closing && this.expandingView != null) this.expandingView.Opacity = 1;
+        this.expandingView = expandingView;
+        if (!closing)
+            viewport = expandingView != null && next.Item3 >= current.W && next.Item4 >= current.H ? next : null;
         target = next;
-        startY = slide.Y;
-        endY = offset;
-        if (current.W == 0 || milliseconds < 1 || (target == current && startY == endY))
+        startFraction = visibleFraction;
+        endFraction = destination;
+        if (current.W == 0 || milliseconds < 1 || (target == current && startFraction == endFraction))
         {
             Stop();
-            slide.Y = endY;
+            visibleFraction = endFraction;
             current = target;
             Paint();
             onComplete?.Invoke();
             return;
         }
         from = current;
+        if (viewport != null) Paint();
+        // A reversal should only take the time needed for the remaining travel.
+        double distance = Math.Abs(endFraction - startFraction);
+        if (!hint && current == target && distance > 0)
+            milliseconds *= Math.Clamp(Math.Sqrt(distance), .32, 1);
         duration = milliseconds;
         elapsed = 0;
         previousFrame = null;
@@ -647,6 +732,9 @@ internal sealed class IslandMotion(Window window, IslandSurface border)
 
     internal void Stop()
     {
+        if (expandingView != null) expandingView.Opacity = 1;
+        expandingView = null;
+        viewport = null;
         clock.Reset();
         CompositionTarget.Rendering -= Frame;
         completed = null;
@@ -656,18 +744,27 @@ internal sealed class IslandMotion(Window window, IslandSurface border)
     {
         double now = clock.Elapsed.TotalMilliseconds;
         // Avoid skipping the first part of the morph after a delayed composition frame.
-        if (previousFrame is { } lastFrame) elapsed += Math.Clamp(now - lastFrame, 0, 45);
+        if (previousFrame is { } lastFrame) elapsed += Math.Clamp(now - lastFrame, 0, elapsed < duration * .35 ? 18 : 32);
         previousFrame = now;
         double t = Math.Min(1, elapsed / duration);
-        double eased = style switch
+        double eased = Progress(t, style);
+        if (expandingView != null)
         {
-            TransitionStyle.Spring => 1 + 1.32 * Math.Pow(t - 1, 3) + .32 * Math.Pow(t - 1, 2),
-            TransitionStyle.Quick => 1 - Math.Pow(1 - t, 4),
-            _ => t * t * (3 - 2 * t)
-        };
+            eased = Math.Clamp(eased, 0, 1);
+            // Keep the dashboard out of the small capsule until its columns fit.
+            double opacity = Math.Clamp((eased - .45) / .52, 0, 1);
+            expandingView.Opacity = opacity * opacity * (3 - 2 * opacity);
+        }
         double Lerp(double a, double b) => a + (b - a) * eased;
-        slide.Y = t >= 1 ? endY : Math.Min(0, Lerp(startY, endY));
-        current = (Lerp(from.X, target.X), Lerp(from.Y, target.Y), Lerp(from.W, target.W), Lerp(from.H, target.H), Lerp(from.R, target.R));
+        // The reveal stays inside the final window even for the spring preset.
+        double reveal = endFraction < startFraction ? t * t * (3 - 2 * t)
+            : endFraction < 1 ? 1 - Math.Pow(1 - t, 2)
+            : style == TransitionStyle.Quick ? 1 - Math.Pow(1 - t, 3)
+            : style == TransitionStyle.Spring ? Math.Clamp(eased, 0, 1)
+            : Progress(t, TransitionStyle.Smooth);
+        visibleFraction = t >= 1 ? endFraction : startFraction + (endFraction - startFraction) * reveal;
+        current = t >= 1 ? target : (Lerp(from.X, target.X), Lerp(from.Y, target.Y),
+            Lerp(from.W, target.W), Lerp(from.H, target.H), Lerp(from.R, target.R));
         Paint();
         if (t >= 1 || !window.IsVisible)
         {
@@ -677,19 +774,35 @@ internal sealed class IslandMotion(Window window, IslandSurface border)
         }
     }
 
+    internal static double Progress(double t, TransitionStyle style)
+    {
+        double u = 1 - t;
+        return style switch
+        {
+            TransitionStyle.Spring => 1 - u * u * u * (1 - 1.65 * t),
+            TransitionStyle.Quick => 1 - u * u * u * u,
+            _ => 1 - u * u * u * (1 + 3 * t)
+        };
+    }
+
     private void Paint()
     {
-        var pixels = ((int)Math.Round(current.X), (int)Math.Round(current.Y), Math.Max(1, (int)Math.Round(current.W)),
-            Math.Max(1, (int)Math.Round(current.H)), (int)Math.Round(current.R));
-        border.SetReveal(slide.Y);
+        // Allocate the final native window once. Only the glass and its clip change per frame.
+        var frame = viewport ?? current;
+        var pixels = ((int)Math.Round(frame.X), (int)Math.Round(frame.Y), Math.Max(1, (int)Math.Round(frame.W)),
+            Math.Max(1, (int)Math.Round(frame.H)), (int)Math.Round(frame.R));
+        border.SetViewport(Math.Max(0, current.X - frame.X) / dpi,
+            Math.Max(0, frame.X + frame.W - current.X - current.W) / dpi,
+            Math.Max(0, frame.H - current.H) / dpi, current.R / dpi);
+        border.SetReveal(visibleFraction);
         if (last == pixels && lastDpi == dpi) return;
-        var (x, y, w, h, r) = pixels;
+        var (x, y, w, h, _) = pixels;
         int wing = (int)Math.Round(flare * dpi);
         // Keep the content centred and trim only the outer curves at monitor edges.
         int left = Math.Clamp(x - bounds.Left, 0, wing);
         int right = Math.Clamp(bounds.Right - x - w, 0, wing);
-        border.SetShape(left / dpi, right / dpi, Math.Min(r, Math.Min(w, h) / 2d) / dpi);
-        if (!Native.SetWindowPos(hwnd, new nint(-1), x - left, y, w + left + right, h, 0x0010 | 0x0200)) return;
+        border.SetShape(left / dpi, right / dpi, current.R / dpi);
+        if (!Native.SetWindowPos(hwnd, behind == 0 ? new nint(-1) : behind, x - left, y, w + left + right, h, 0x0010 | 0x0200)) return;
         lastDpi = dpi;
         last = pixels;
     }

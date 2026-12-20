@@ -1,0 +1,122 @@
+﻿using System.Diagnostics;
+
+namespace V1Island;
+
+internal sealed partial class IslandWindow
+{
+    private long? sleepDue;
+    private bool shutdownWhenDue;
+    private string sleepResult = "";
+    private TextBlock? sleepReadout;
+    private Button? sleepShortcut;
+
+    private Button SleepButton()
+    {
+        sleepShortcut = Ui.Button("Таймер сна", () => Open(Page.Sleep));
+        UpdateSleepLabels();
+        return sleepShortcut;
+    }
+
+    private UIElement SleepView()
+    {
+        sleepReadout = Ui.Text("", 20, true);
+        sleepReadout.TextWrapping = TextWrapping.Wrap;
+        var panel = Ui.Stack(Ui.Text("Таймер сна", 16, true), sleepReadout.WithMargin(new Thickness(0, 8, 0, 12)));
+        if (sleepDue != null)
+        {
+            panel.Children.Add(Ui.Row(Ui.Button("Добавить 5 минут", () =>
+            {
+                if (sleepDue != null) sleepDue += 300000;
+                UpdateSleepLabels();
+            }), Ui.Button("Отменить таймер", () =>
+            {
+                sleepDue = null;
+                sleepResult = "Таймер отменён";
+                Open(Page.Sleep);
+            })));
+        }
+        else
+        {
+            var minutes = new TextBox { Text = "30", MaxLength = 4, Width = 84 };
+            System.Windows.Automation.AutomationProperties.SetName(minutes, "Минут до срабатывания");
+            var presets = Ui.Row(minutes, Ui.Text("минут", 12, quiet: true));
+            foreach (int count in new[] { 15, 30, 45, 60, 90 })
+                presets.Children.Add(Ui.Button(count + " мин", () => minutes.Text = count.ToString()));
+            panel.Children.Add(presets);
+            var confirm = Ui.Stack();
+            void Start(bool shutdown)
+            {
+                if (!int.TryParse(minutes.Text, out int count) || count is < 1 or > 1440)
+                { Feedback("Введите от 1 до 1440 минут"); return; }
+                void Arm()
+                {
+                    if (!opened || page != Page.Sleep || sleepDue != null) return;
+                    sleepDue = Environment.TickCount64 + count * 60000L;
+                    shutdownWhenDue = shutdown;
+                    sleepResult = "";
+                    Open(Page.Sleep);
+                }
+                if (!shutdown) { Arm(); return; }
+                confirm.Children.Clear();
+                var warning = Ui.Text($"Выключить компьютер через {count} мин? Сохраните открытые документы.", 13, true);
+                warning.TextWrapping = TextWrapping.Wrap;
+                confirm.Children.Add(warning);
+                confirm.Children.Add(Ui.Row(Ui.Button("Подтвердить выключение", Arm),
+                    Ui.Button("Отмена", () => confirm.Children.Clear())).WithMargin(new Thickness(0, 7, 0, 0)));
+            }
+            minutes.TextChanged += (_, _) => confirm.Children.Clear();
+            var pause = Ui.Button("Поставить музыку на паузу", () => Start(false));
+            Ui.Primary(pause);
+            panel.Children.Add(Ui.Row(pause, Ui.Button("Выключить ПК…", () => Start(true))).WithMargin(new Thickness(0, 6, 0, 5)));
+            panel.Children.Add(confirm);
+        }
+        var detail = Ui.Text("Для паузы используется выбранный в острове плеер. При выходе из V1 Island таймер отменяется.", 12, quiet: true);
+        detail.TextWrapping = TextWrapping.Wrap;
+        panel.Children.Add(detail.WithMargin(new Thickness(0, 10, 0, 0)));
+        UpdateSleepLabels();
+        return Ui.Stack(Ui.Card(panel));
+    }
+
+    private void UpdateSleepLabels()
+    {
+        string? active = null;
+        if (sleepDue is { } due)
+        {
+            var time = TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, due - Environment.TickCount64) / 1000d));
+            active = $"{(shutdownWhenDue ? "Выключение" : "Пауза")} · {(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}";
+        }
+        if (sleepReadout != null) sleepReadout.Text = active ?? (sleepResult.Length > 0 ? sleepResult : "Задайте время");
+        if (sleepShortcut != null) sleepShortcut.Content = active ?? "Таймер сна";
+    }
+
+    private async Task CheckSleep()
+    {
+        UpdateSleepLabels();
+        if (sleepDue is not { } due || Environment.TickCount64 < due || stopping) return;
+        sleepDue = null;
+        if (shutdownWhenDue)
+        {
+            if (Environment.TickCount64 - due > 30000)
+                sleepResult = "Пропущенное выключение отменено";
+            else
+            {
+                try
+                {
+                    using var request = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/s /t 0")
+                        { UseShellExecute = false, CreateNoWindow = true });
+                    sleepResult = request == null ? "Выключение недоступно" : "Запрос отправлен в Windows";
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                { sleepResult = "Windows не приняла команду"; }
+            }
+        }
+        else
+        {
+            bool paused = await media.Send("pause");
+            if (sleepDue != null || stopping) return;
+            sleepResult = paused ? "Плеер на паузе" : "Не удалось поставить плеер на паузу";
+        }
+        UpdateSleepLabels();
+        if (opened && page == Page.Sleep) Render(animate: false);
+    }
+}

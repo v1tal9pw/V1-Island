@@ -49,7 +49,7 @@ internal sealed partial class IslandWindow
         previous.IsEnabled = noteIndex > 0;
         next.IsEnabled = noteIndex < notes.Count - 1;
         var count = Ui.Text($"{noteIndex + 1} / {notes.Count}", 12, true);
-        var editor = new TextBox { Text = note.Text, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, Height = 145, MaxLength = 4000,
+        var editor = new TextBox { Text = note.Text, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, VerticalContentAlignment = VerticalAlignment.Top, Height = 145, MaxLength = 4000,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 5, 0, 8) };
         AutomationProperties.SetName(editor, "Текст заметки");
         noteEditor = editor;
@@ -142,17 +142,63 @@ internal sealed partial class IslandWindow
             weatherDisplay));
     }
 
-    private FrameworkElement QuickActions()
+    private static Page? QuickPage(QuickAction action) => action switch
     {
-        var dnd = Ui.Button(prefs.DoNotDisturb ? "Включить уведомления" : "Не беспокоить", ToggleDoNotDisturb);
-        var microphone = Ui.Button("Заглушить / включить микрофон", () => audio.ToggleMute(true), Glyph.Mic);
-        microphone.IsEnabled = audio.InputAvailable;
-        var sound = Ui.Button("Настройки звука Windows", () =>
+        QuickAction.Favorites => Page.Favorites,
+        QuickAction.Performance => Page.Performance,
+        QuickAction.Sleep => Page.Sleep,
+        _ => null
+    };
+
+    private Button QuickButton(QuickAction action, bool header = false)
+    {
+        if (QuickPage(action) is { } destination)
+        {
+            string label = Labels.QuickActions.First(item => item.Action == action).Label;
+            var button = Ui.Button(label, () => Open(header && page == destination ? Page.Dashboard : destination));
+            if (header && page == destination) button.ToolTip = "Вернуться к виджетам";
+            return button;
+        }
+        if (action == QuickAction.Capture) return Ui.Button("Снимок", Screenshot);
+        if (action == QuickAction.Quiet)
+        {
+            var toggle = Ui.Button(prefs.DoNotDisturb ? "Включить уведомления" : "Не беспокоить",
+                ToggleDoNotDisturb, header && prefs.PinnedActions.Count >= 5 ? "\uE708" : null);
+            if (prefs.DoNotDisturb) Ui.Primary(toggle);
+            return toggle;
+        }
+        if (action == QuickAction.Microphone)
+        {
+            var mic = Ui.Button("Заглушить / включить микрофон", () => audio.ToggleMute(true), Glyph.Mic);
+            mic.IsEnabled = audio.InputAvailable;
+            return mic;
+        }
+        return Ui.Button("Настройки звука Windows", () =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute = true }); }
             catch (System.ComponentModel.Win32Exception) { Feedback("Не удалось открыть настройки Windows."); }
-        }, Glyph.Settings);
-        return Ui.Card(Ui.Stack(Ui.Text("Быстрые действия", 14, true), Ui.Row(dnd, microphone, sound)));
+        }, Glyph.Volume);
+    }
+
+    private FrameworkElement QuickActions()
+    {
+        var shortcuts = Ui.Stack(Ui.Text("Быстрые действия", 14, true).WithMargin(new Thickness(0, 0, 0, 7)),
+            Ui.Row(QuickButton(QuickAction.Quiet), QuickButton(QuickAction.Microphone), QuickButton(QuickAction.Sound),
+                QuickButton(QuickAction.Favorites), QuickButton(QuickAction.Capture), QuickButton(QuickAction.Performance)),
+            SleepButton());
+        var favorites = Favorites();
+        if (favorites.Count > 0)
+        {
+            var pinned = Ui.Row().WithMargin(new Thickness(0, 6, 0, 0));
+            foreach (var item in favorites.Take(4))
+            {
+                var button = FavoriteButton(item);
+                button.MaxWidth = 112;
+                pinned.Children.Add(button);
+            }
+            shortcuts.Children.Add(pinned);
+        }
+        return Ui.Card(shortcuts);
     }
 
     private Border HardwareView()

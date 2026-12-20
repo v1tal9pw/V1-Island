@@ -1,3 +1,4 @@
+using System.Windows.Media.Animation;
 namespace V1Island;
 
 internal static class GlassMaterial
@@ -23,6 +24,21 @@ internal static class GlassMaterial
         surface.Background = Gradient(new Point(.12, 0), new Point(.82, 1),
             (0, Tint(45, 59, 80)), (.25, Tint(22, 30, 43)), (.68, Tint(13, 19, 30)), (1, Tint(29, 42, 63)));
         surface.BorderBrush = Edge(prefs.GlassEdge);
+    }
+
+    internal static void RevealEdge(Border surface, double milliseconds)
+    {
+        if (surface.BorderBrush is not LinearGradientBrush edge) return;
+        var moving = edge.Clone();
+        var time = TimeSpan.FromMilliseconds(milliseconds);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        moving.BeginAnimation(LinearGradientBrush.StartPointProperty,
+            new PointAnimation(new Point(.52, 0), edge.StartPoint, time)
+                { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+        moving.BeginAnimation(LinearGradientBrush.EndPointProperty,
+            new PointAnimation(new Point(1, .66), edge.EndPoint, time)
+                { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+        surface.BorderBrush = moving;
     }
 
     private static byte Alpha(int value, double intensity) => (byte)Math.Clamp(Math.Round(value * intensity), 0, 255);

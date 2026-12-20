@@ -20,6 +20,10 @@ internal sealed partial class IslandWindow
 
     private void ResetViewReferences()
     {
+        sleepReadout = null;
+        sleepShortcut = null;
+        notificationCover = null;
+        lyricLine = null;
         compactTimer = timerDisplay = timerCaption = clockDisplay = clockDate = volumeLabel = deviceList = weatherDisplay = hardwareDisplay = feedback = seekTimes = weatherIcon = null;
         volumeSlider = seekSlider = null;
         mediaHost = timerLine = batteryCard = null;
@@ -58,7 +62,26 @@ internal sealed partial class IslandWindow
             return MicroLayout(Glyph.Music, track.Title, controls, track);
         }
 
-        return MicroLayout(Glyph.Home, "Открыть остров", Ui.Icon(Glyph.Arrow, 11, Ui.Muted), null);
+        var target = prefs.ClickTarget;
+        var label = target.Page switch
+        {
+            Page.Dashboard => "Остров", Page.Buffer => "Буфер", Page.Studio => "OBS", Page.Favorites => "Запуск",
+            Page.Sleep => "Сон", Page.Performance => "ПК", _ => target.Label
+        };
+        var idle = MicroLayout(Glyph.Home, label, new Border(), null);
+        idle.ToolTip = "Открыть · " + target.Label;
+        return idle;
+    }
+
+    private static void ShowClippedText(TextBlock label)
+    {
+        label.SizeChanged += (_, _) =>
+        {
+            var text = new FormattedText(label.Text, Labels.Culture, label.FlowDirection,
+                new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch),
+                label.FontSize, label.Foreground, VisualTreeHelper.GetDpi(label).PixelsPerDip);
+            label.ToolTip = text.Width > label.ActualWidth + .5 ? label.Text : null;
+        };
     }
 
     private static Grid MicroLayout(string glyph, string title, FrameworkElement right, Track? track)
@@ -68,9 +91,13 @@ internal sealed partial class IslandWindow
         DockPanel.SetDock(left, Dock.Left);
         var labelRow = new DockPanel { LastChildFill = true };
         labelRow.Children.Add(left);
-        labelRow.Children.Add(Ui.Text(title, 12, true));
+        var caption = Ui.Text(title, 12, true);
+        if (track != null) ShowClippedText(caption);
+        labelRow.Children.Add(caption);
         return Ui.Split(labelRow, right).WithMargin(new Thickness(9, 0, 11, 0));
     }
+
+    private Border? notificationCover;
 
     private FrameworkElement NotificationView(Notice notice)
     {
@@ -78,12 +105,15 @@ internal sealed partial class IslandWindow
         {
             var current = media.Current;
             var art = Cover(current?.Title == notice.Title && current.Artist == notice.Detail ? current : null, 78);
+            notificationCover = art;
+            if (art.Background is ImageBrush) AnimateCover(art, Math.Min(240, prefs.OpenDuration) * MotionScale);
             DockPanel.SetDock(art, Dock.Left);
             art.Margin = new Thickness(0, 0, 16, 0);
             var info = Ui.Stack(Ui.Text("Сейчас играет", 11, quiet: true),
                 Ui.Text(notice.Title, 17, true).WithMargin(new Thickness(0, 4, 0, 2)),
                 Ui.Text(notice.Detail, 13, quiet: true));
             info.VerticalAlignment = VerticalAlignment.Center;
+            foreach (var line in info.Children.OfType<TextBlock>().Skip(1)) ShowClippedText(line);
             var card = new DockPanel { Margin = new Thickness(16, 0, 16, 0), Children = { art, info } };
             AutomationProperties.SetName(card, notice.Title + " " + notice.Detail);
             return card;
@@ -112,37 +142,70 @@ internal sealed partial class IslandWindow
         return view;
     }
 
-    private FrameworkElement PanelView()
+    private Panel NavigationBar(Preferences options, Page current, Action<Page> open)
     {
-        var header = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 11) };
+        Panel row = options.AutoNavigation ? new AutoNavigation() : new WrapPanel();
+        row.VerticalAlignment = VerticalAlignment.Top;
+        bool canReturn = current == Page.Dashboard;
+        foreach (var (destination, label) in Labels.Navigation)
+        {
+            if (options.HiddenButtons.Contains(destination)) continue;
+            bool selected = current == destination;
+            var button = Ui.Button(label, () => open(selected ? Page.Dashboard : destination));
+            button.Padding = new Thickness(9, 4, 9, 4);
+            if (selected)
+            {
+                Ui.Primary(button);
+                button.ToolTip = "Вернуться к виджетам";
+                canReturn = true;
+            }
+            else if (destination == Page.Audio) button.ToolTip = "Микшер и устройства";
+            row.Children.Add(button);
+        }
+        foreach (var (action, _) in Labels.QuickActions)
+        {
+            if (!options.PinnedActions.Contains(action)) continue;
+            var button = QuickButton(action, true);
+            if (QuickPage(action) == current) { Ui.Primary(button); canReturn = true; }
+            button.Padding = options.PinnedActions.Count >= 5 ? new Thickness(6, 4, 6, 4) : new Thickness(8, 4, 8, 4);
+            button.MinWidth = 30;
+            row.Children.Add(button);
+        }
+        if (!canReturn)
+            row.Children.Insert(0, Ui.Button("Вернуться к виджетам", () => open(Page.Dashboard), "\uE72B"));
+        foreach (FrameworkElement button in row.Children) button.Margin = new Thickness(0, 0, 5, 5);
+        return row;
+    }
+
+    private FrameworkElement PanelView(double entryMs)
+    {
+        if (tileEditor != null) return TileEditorView(tileEditor);
+        var header = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 6) };
         var controls = Ui.Row(Ui.Button("Настройки", OpenSettings, Glyph.Settings), Ui.Button("Свернуть", Collapse, Glyph.Close));
         DockPanel.SetDock(controls, Dock.Right);
         header.Children.Add(controls);
-        var home = Ui.Button("Домой", () => Open(Page.Home));
-        var player = Ui.Button("Плеер", () => Open(Page.Player));
-        var files = Ui.Button("Файлы", () => Open(Page.Files));
-        if (page == Page.Home) Ui.Primary(home);
-        if (page == Page.Player) Ui.Primary(player);
-        if (page == Page.Files) Ui.Primary(files);
-        var nav = Ui.Row(player, home, files);
-        if (page == Page.Files) nav.Children.Add(Ui.Button("Большая панель", () => Open(), Glyph.Grid));
-        if (page == Page.Dashboard) nav.Children.Add(Ui.Text("Большая панель", 14, true).WithMargin(new Thickness(5, 0, 0, 4)));
-        if (page == Page.Timer) nav.Children.Add(Ui.Text("Таймер", 14, true));
-        if (page == Page.Notes) nav.Children.Add(Ui.Text("Заметки", 14, true));
-        if (page == Page.Audio) nav.Children.Add(Ui.Text("Звук", 14, true));
+        var nav = NavigationBar(prefs, page, Open);
         header.Children.Add(nav);
 
         var root = new DockPanel { Margin = new Thickness(14, 12, 14, 11) };
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
         feedback = Ui.Text(noticeFeedback ?? "", 11, quiet: true);
+        feedback.TextWrapping = TextWrapping.Wrap;
+        feedback.MaxHeight = 44;
         feedback.Visibility = string.IsNullOrWhiteSpace(noticeFeedback) ? Visibility.Collapsed : Visibility.Visible;
         DockPanel.SetDock(feedback, Dock.Bottom);
         root.Children.Add(feedback);
-        root.Children.Add(page == Page.Dashboard ? DashboardView() : Ui.Scroll(page switch
+        root.Children.Add(page == Page.Dashboard ? DashboardView(entryMs) : Ui.Scroll(page switch
         {
-            Page.Player => Ui.Stack(MediaCard(true), VolumeView(false)),
-            Page.Timer => TimerView(true),
+            Page.Favorites => FavoritesView(),
+            Page.Sleep => SleepView(),
+            Page.Performance => PerformanceView(),
+            Page.Receive => ReceiveView(),
+            Page.Buffer => BufferView(),
+            Page.Studio => StudioView(),
+            Page.Player => Ui.Stack(MediaCard(true), LyricsView(), VolumeView(false), SleepButton()),
+            Page.Timer => Ui.Stack(TimerView(true)),
             Page.Notes => NotesView(),
             Page.Audio => AudioView(true),
             Page.Files => FileShelfView(),
@@ -158,30 +221,20 @@ internal sealed partial class IslandWindow
         Typography.SetNumeralAlignment(clockDisplay, FontNumeralAlignment.Tabular);
         clockDate = Ui.Text("", 11, quiet: true);
         var clock = Ui.Stack(clockDisplay, clockDate);
-        var more = Ui.Button("Ещё в большой панели  ↗", () => Open(Page.Dashboard));
-        more.VerticalAlignment = VerticalAlignment.Center;
-        home.Children.Add(Ui.Split(clock, more).WithMargin(new Thickness(3, 0, 0, 0)));
+        home.Children.Add(clock.WithMargin(new Thickness(3, 0, 0, 0)));
         return home;
     }
 
     internal static bool LeftColumn(Preferences options, string item) =>
         (item is "Музыка" or "Таймер" or "Заметки") != options.OppositeColumn.Contains(item);
 
-    private Grid DashboardView()
+    private FrameworkElement DashboardView(double entryMs)
     {
+        var auto = prefs.AutoTiles && tileEditor == null ? new AutoTiles() : null;
         var left = Ui.Stack();
         var right = Ui.Stack();
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(11) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        Grid.SetColumn(right, 2);
-        var scrollRight = Ui.Scroll(right);
-        Grid.SetColumn(scrollRight, 2);
-        grid.Children.Add(Ui.Scroll(left));
-        grid.Children.Add(scrollRight);
-        var ordered = prefs.Order.Concat(Labels.Widgets).Distinct().Where(name => !prefs.Hidden.Contains(name)).ToArray();
-        foreach (string item in ordered)
+        var ordered = tileEditor?.Order ?? prefs.Order.Concat(Labels.Widgets).Distinct();
+        foreach (string item in ordered.Where(name => !prefs.Hidden.Contains(name)))
         {
             var widget = item switch
             {
@@ -197,11 +250,43 @@ internal sealed partial class IslandWindow
             };
             if (widget != null)
             {
-                var column = LeftColumn(prefs, item) ? left : right;
-                column.Children.Add(widget);
+                if (auto != null && item == "Быстрые действия") auto.Shortcuts = widget;
+                Panel column = auto != null ? auto :
+                    (tileEditor?.Left.Contains(item) ?? LeftColumn(prefs, item)) ? left : right;
+                if (entryMs > 0)
+                {
+                    // Both columns settle row by row within the original transition.
+                    double phase = Math.Min(3, auto == null ? column.Children.Count : column.Children.Count / 2) * .09;
+                    var offset = new TranslateTransform();
+                    widget.RenderTransform = offset;
+                    DoubleAnimationUsingKeyFrames Entry(double start, double end)
+                    {
+                        var motion = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+                        motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(start, TimeSpan.Zero));
+                        if (phase > 0) motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(start, TimeSpan.FromMilliseconds(entryMs * phase)));
+                        motion.KeyFrames.Add(new EasingDoubleKeyFrame(end, TimeSpan.FromMilliseconds(entryMs * (phase + .72)),
+                            new CubicEase { EasingMode = EasingMode.EaseOut }));
+                        return motion;
+                    }
+                    offset.BeginAnimation(TranslateTransform.YProperty, Entry(6, 0));
+                    widget.BeginAnimation(OpacityProperty, Entry(.18, 1));
+                }
+                column.Children.Add(tileEditor == null ? widget : tileEditor.Wrap(item, widget));
             }
         }
-        right.Children.Add(Ui.Button("Настроить виджеты", OpenSettings));
+        var configure = Ui.Button("Настроить виджеты", () => { OpenSettings(); settings?.ShowWidgets(); });
+        if (auto != null) return Ui.Scroll(Ui.Stack(auto, configure));
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(11) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var scrollRight = Ui.Scroll(right);
+        Grid.SetColumn(scrollRight, 2);
+        var scrollLeft = Ui.Scroll(left);
+        tileEditor?.RestoreScroll(scrollLeft, scrollRight);
+        grid.Children.Add(scrollLeft);
+        grid.Children.Add(scrollRight);
+        if (tileEditor == null) right.Children.Add(configure);
         return grid;
     }
 
@@ -225,10 +310,11 @@ internal sealed partial class IslandWindow
         DockPanel.SetDock(cover, Dock.Left);
         heading.Children.Add(cover);
 
-        var text = Ui.Stack(Ui.Text(track?.Title ?? "Нет активного трека", full ? 18 : 13, true),
+        var text = Ui.Stack(Ui.Text(track?.Title ?? "Нет музыки", full ? 18 : 13, true),
             Ui.Text(track?.Artist is { Length: > 0 } artist ? artist : media.Failed ? "Медиасессии Windows недоступны" :
-                track != null ? media.Selected?.SourceAppUserModelId ?? "" : "Запустите музыку в совместимом приложении", 11, quiet: true));
+                track != null ? media.Selected?.SourceAppUserModelId ?? "" : "Запустите плеер", 11, quiet: true));
         text.VerticalAlignment = VerticalAlignment.Center;
+        if (track != null) foreach (var line in text.Children.OfType<TextBlock>()) ShowClippedText(line);
 
         var toggle = Ui.Button(track?.Playing == true ? "Пауза" : "Воспроизвести", async () => await ControlMedia("toggle"),
             track?.Playing == true ? Glyph.Pause : Glyph.Play);
@@ -273,6 +359,21 @@ internal sealed partial class IslandWindow
         return content;
     }
 
+    private static void AnimateCover(Border cover, double milliseconds)
+    {
+        if (milliseconds <= 0) return;
+        var duration = TimeSpan.FromMilliseconds(milliseconds);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var scale = new ScaleTransform();
+        cover.RenderTransformOrigin = new Point(.5, .5);
+        cover.RenderTransform = scale;
+        var settle = new DoubleAnimation(.92, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, settle);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, settle);
+        cover.BeginAnimation(OpacityProperty, new DoubleAnimation(.3, 1, duration)
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+    }
+
     private static Border Cover(Track? track, int size)
     {
         if (track?.Art is not { } art) return Ui.Tile(Glyph.Music, size: size);
@@ -298,13 +399,20 @@ internal sealed partial class IslandWindow
         if (!await media.Send(action, fraction) && opened) Feedback("Медиасессия не приняла команду.");
     }
 
+    private (string Title, string Artist)? displayedTrack;
+
     private void RefreshMediaCard()
     {
         if (mediaHost == null) return;
         var newCard = MediaContents(page is Page.Player or Page.Dashboard);
         mediaHost.Child = newCard;
-        if (MotionScale > 0)
-            newCard.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, TimeSpan.FromMilliseconds(180 * MotionScale)));
+        if (media.Current is { } song && displayedTrack != (song.Title, song.Artist))
+        {
+            displayedTrack = (song.Title, song.Artist);
+            if (MotionScale > 0)
+                newCard.BeginAnimation(OpacityProperty, new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(210 * MotionScale))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        }
         UpdateLiveValues();
     }
 
@@ -318,6 +426,7 @@ internal sealed partial class IslandWindow
             var timer = Ui.Stack(timerCaption, timerDisplay);
             var button = Ui.Button("Открыть таймер", () => Open(Page.Timer), Glyph.Timer);
             var row = Ui.Split(timer, button);
+            row.VerticalAlignment = VerticalAlignment.Center;
             return Ui.Card(row, true);
         }
 
@@ -340,7 +449,7 @@ internal sealed partial class IslandWindow
 
         return Ui.Card(Ui.Stack(timerCaption, timerDisplay, progress,
             Ui.Row(Ui.Button("+1 мин", countdown.AddMinute), timerPause, timerReset, timerCancel), presets,
-            Ui.Split(Ui.Hint(custom, "Своя длительность, мин"), startCustom)));
+            Ui.InputRow(Ui.Hint(custom, "Своя длительность, мин"), startCustom)));
     }
 
     private void UpdateTimer()
@@ -375,18 +484,26 @@ internal sealed partial class IslandWindow
         var controls = new DockPanel { Children = { speaker, volumeLabel, volumeSlider } };
         DockPanel.SetDock(speaker, Dock.Left);
         DockPanel.SetDock(volumeLabel, Dock.Right);
+        if (showTitle && prefs.AutoTiles && tileEditor == null)
+            return Ui.Card(Ui.Stack(Ui.Text("Звук", 13, true), controls,
+                Ui.Button("Устройства и микшер", () => Open(Page.Audio)).WithMargin(new Thickness(0, 6, 0, 0))), true);
         return Ui.Card(showTitle ? Ui.Stack(Ui.Text("Звук", 13, true), controls) : controls, true);
     }
 
     private FrameworkElement AudioView(bool full)
     {
+        if (!full && prefs.AutoTiles && tileEditor == null) return VolumeView(true);
         var content = Ui.Stack(VolumeView(!full));
-        if (!full) { content.Children.Add(Ui.Button("Устройства и микшер", () => Open(Page.Audio))); return content; }
+        if (!full)
+        {
+            content.Children.Add(Ui.Button("Устройства и микшер", () => Open(Page.Audio)).WithMargin(new Thickness(0, 0, 0, 7)));
+            return content;
+        }
         var playback = audio.Endpoints(DataFlow.Render);
         var capture = audio.Endpoints(DataFlow.Capture);
         var muteMic = Ui.Button("Выключить / включить микрофон", () => audio.ToggleMute(true));
         muteMic.IsEnabled = audio.InputAvailable;
-        content.Children.Add(Ui.Card(Ui.Stack(EndpointPicker("Устройство вывода", audio.OutputId, playback),
+        content.Children.Add(Ui.Card(Ui.Stack(EndpointPicker("Общий выход Windows", audio.OutputId, playback),
             EndpointPicker("Микрофон", audio.InputId, capture),
             Ui.Row(muteMic, Ui.Button("Обновить список", () => Open(Page.Audio))))));
         deviceList = Ui.Text("", 12, quiet: true);
@@ -394,11 +511,75 @@ internal sealed partial class IslandWindow
         content.Children.Add(deviceList);
         var mixer = Ui.Stack(Ui.Text("Микшер приложений", 14, true));
         var sessions = audio.Mixer();
-        if (sessions.Length == 0) mixer.Children.Add(Ui.Text("На выбранном выходе нет аудиосеансов", 12, quiet: true));
-        foreach (var (pid, name, volume) in sessions)
-            mixer.Children.Add(Ui.Stack(Ui.Text(name, 12), Ui.Slider(name + " · громкость", 100, volume, value => audio.SetAppVolume(pid, value))));
+        if (sessions.Length == 0) mixer.Children.Add(Ui.Text("Запустите воспроизведение и обновите список", 12, quiet: true));
+        foreach (var app in sessions)
+        {
+            bool muted = app.Muted;
+            Button mute = null!;
+            mute = Ui.Button(muted ? "Включить" : "Заглушить", Toggle);
+            void Toggle()
+            {
+                audio.MuteApp(app.Id, !muted);
+                muted = !muted;
+                mute.Content = muted ? "Включить" : "Заглушить";
+                AutomationProperties.SetName(mute, mute.Content + " · " + app.Name);
+            }
+            var row = Ui.Stack(Ui.Split(Ui.Text(app.Name, 13, true), mute).WithMargin(new Thickness(0, 0, 0, 6)),
+                AppOutputPicker(app, playback),
+                Ui.Slider(app.Name + " · громкость", 100, app.Volume, value => audio.SetAppVolume(app.Id, value)));
+            mixer.Children.Add(row.WithMargin(new Thickness(0, 10, 0, 3)));
+        }
         content.Children.Add(Ui.Card(mixer));
         return content;
+    }
+
+    private FrameworkElement AppOutputPicker(AppSession app, Endpoint[] devices)
+    {
+        var menu = Ui.Menu("", []);
+        menu.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var popup = menu.ContextMenu!;
+        var actual = Ui.Text(app.Active ? "Сейчас играет через " + app.Output : "Пауза · " + app.Output, 11, quiet: true);
+        void SetLabel(string? id, Endpoint[] outputs)
+        {
+            string label = id == null ? "По умолчанию" : outputs.FirstOrDefault(e =>
+                string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? "Устройство отключено";
+            menu.Content = label + "  ▾";
+            menu.ToolTip = app.Name + " · " + label;
+            AutomationProperties.SetName(menu, app.Name + " · Выход · " + label);
+        }
+        SetLabel(audio.AppOutput(app.Id), devices);
+        popup.Opened += (_, _) =>
+        {
+            var outputs = audio.Endpoints(DataFlow.Render);
+            var selected = audio.AppOutput(app.Id);
+            popup.Items.Clear();
+            void Add(string? id, string name)
+            {
+                var item = new MenuItem { Header = name, IsChecked = string.Equals(selected, id, StringComparison.OrdinalIgnoreCase) };
+                item.Click += async (_, _) =>
+                {
+                    if (!audio.RouteApp(app, id))
+                    {
+                        Feedback("Не удалось сменить выход. Обновите список приложений.");
+                        return;
+                    }
+                    SetLabel(id, outputs);
+                    actual.Text = "Переключение…";
+                    await Task.Delay(750);
+                    if (!menu.IsLoaded) return;
+                    var current = audio.Mixer().FirstOrDefault(s => s.Id == app.Id);
+                    string? expected = id ?? audio.OutputId;
+                    actual.Text = current is { Active: true } ? "Сейчас играет через " + current.Output : "Выход сохранён";
+                    if (current is { Active: true } && !string.Equals(current.OutputId, expected, StringComparison.OrdinalIgnoreCase))
+                        actual.Text += " · Для смены выхода перезапустите воспроизведение";
+                    actual.TextWrapping = TextWrapping.Wrap;
+                };
+                popup.Items.Add(item);
+            }
+            Add(null, "По умолчанию · " + (outputs.FirstOrDefault(d => d.Id == audio.OutputId)?.Name ?? "Windows"));
+            foreach (var output in outputs) Add(output.Id, output.Name);
+        };
+        return Ui.Stack(menu, actual.WithMargin(new Thickness(1, 4, 0, 0)));
     }
 
     private FrameworkElement EndpointPicker(string label, string? selected, Endpoint[] endpoints)
@@ -436,6 +617,7 @@ internal sealed partial class IslandWindow
 
     private void UpdateLiveValues()
     {
+        UpdateLyrics();
         UpdateTimer();
         UpdateVolume();
         if (clockDisplay != null && clockDate != null)

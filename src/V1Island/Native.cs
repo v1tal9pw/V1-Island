@@ -36,6 +36,14 @@ internal static class Native
     }
 
     [DllImport("user32.dll")] internal static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLongW(nint hwnd, int index, int value);
+
+    internal static void MakeClickThrough(nint hwnd)
+    {
+        const int extendedStyle = -20, transparent = 0x20, noActivate = 0x08000000;
+        SetWindowLongW(hwnd, extendedStyle, GetWindowLongW(hwnd, extendedStyle) | transparent | noActivate);
+    }
     [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] internal static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll")] internal static extern bool GetCursorPos(out Point point);

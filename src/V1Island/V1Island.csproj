@@ -11,12 +11,14 @@
     <ApplicationIcon>V1Island.ico</ApplicationIcon>
     <AssemblyName>V1Island</AssemblyName>
     <Product>V1 Island</Product>
-    <Version>1.0.11</Version>
+    <Version>1.0.19</Version>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="Phone.html" />
+    <PackageReference Include="QRCoder" Version="1.7.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.8" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.8" />
     <PackageReference Include="SQLitePCLRaw.provider.winsqlite3" Version="2.1.11" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>

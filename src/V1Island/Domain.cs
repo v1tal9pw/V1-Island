@@ -9,15 +9,38 @@ internal static class Labels
 {
     internal static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("ru-RU");
     internal static readonly TimeZoneInfo Moscow = TimeZoneInfo.FindSystemTimeZoneById("Russian Standard Time");
+    internal static readonly (Page Page, string Label)[] Navigation =
+    [
+        (Page.Player, "Плеер"), (Page.Home, "Домой"), (Page.Files, "Файлы"),
+        (Page.Audio, "Микшер"), (Page.Buffer, "Буфер обмена"), (Page.Studio, "OBS Studio")
+    ];
+    internal static readonly (Page Page, string Label)[] ClickDestinations =
+        [(Page.Dashboard, "Большая панель"), .. Navigation, (Page.Timer, "Таймер"), (Page.Notes, "Заметки"), (Page.Favorites, "Избранное"),
+         (Page.Sleep, "Таймер сна"), (Page.Performance, "Нагрузка ПК")];
+    internal static readonly (QuickAction Action, string Label)[] QuickActions =
+    [
+        (QuickAction.Favorites, "Избранное"), (QuickAction.Capture, "Снимок области"),
+        (QuickAction.Performance, "Нагрузка ПК"), (QuickAction.Sleep, "Таймер сна"),
+        (QuickAction.Quiet, "Не беспокоить"), (QuickAction.Microphone, "Микрофон"),
+        (QuickAction.Sound, "Настройки звука Windows")
+    ];
     internal static readonly string[] Widgets = ["Музыка", "Таймер", "Заметки", "Звук", "Заряд", "Погода", "Быстрые действия", "Мониторинг"];
     internal static readonly string[] Events = ["Громкость", "Аудиоустройства", "Микрофон", "Bluetooth", "Музыка", "Загрузки", "USB", "Сеть", "Питание", "Клавиатура", "Таймер", "Камера"];
 }
 
+internal enum QuickAction { Favorites, Capture, Performance, Sleep, Quiet, Microphone, Sound }
 internal enum TransitionStyle { Smooth, Spring, Quick }
 internal enum GlassColor { Graphite, Ocean, Violet, Amber }
 
 internal sealed class Preferences
 {
+    internal Wf.Screen Display() => Wf.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == Monitor) ??
+        Wf.Screen.PrimaryScreen ?? Wf.Screen.AllScreens[0];
+
+    internal double FitScale(Wf.Screen screen, double dpi, double width, double height, double multiplier = 1) =>
+        Math.Min(Scale * multiplier, Math.Max(.55, Math.Min((screen.WorkingArea.Width / dpi - 12) / width,
+            (screen.WorkingArea.Height / dpi - 12) / height)));
+
     public double Scale { get; set; } = 1;
     public double Horizontal { get; set; } = 50;
     public double Flare { get; set; } = 34;
@@ -27,6 +50,13 @@ internal sealed class Preferences
     public bool UpdatedCorners { get; set; }
     public double CapsuleScale { get; set; } = 1;
     public double DashboardWidth { get; set; } = 680;
+    private bool? autoTiles;
+    public bool AutoTiles
+    {
+        get => autoTiles ?? (OppositeColumn.Count == 0 && Order.SequenceEqual(Labels.Widgets));
+        set => autoTiles = value;
+    }
+    public bool AutoNavigation { get; set; } = true;
     public double DashboardHeight { get; set; } = 480;
     public GlassColor GlassColor { get; set; }
     public double GlassEdge { get; set; } = 1;
@@ -39,6 +69,13 @@ internal sealed class Preferences
     public double HideDelay { get; set; } = 550;
     public double RevealWidth { get; set; } = 120;
     public double RevealHeight { get; set; } = 12;
+    public double TrackNoticeScale { get; set; } = 1;
+    public double TrackNoticeWidth { get; set; } = 360;
+    public double NoticeScale { get; set; } = 1;
+    internal (double Width, double Height) NoticeSize(bool track) =>
+        track ? (Math.Clamp(TrackNoticeWidth, 270, 560), 112) : (328, 66);
+    internal double NoticeMultiplier(bool track) => Math.Clamp(track ? TrackNoticeScale : NoticeScale, .65, 1.6);
+
     public double NoticeSeconds { get; set; } = 3;
     public string Monitor { get; set; } = "";
     public string Hotkey { get; set; } = "Alt+Space";
@@ -51,6 +88,11 @@ internal sealed class Preferences
     public WeatherPlace WeatherPlace { get; set; } = WeatherPlace.Default;
     public List<string> Order { get; set; } = [.. Labels.Widgets];
     public HashSet<string> OppositeColumn { get; set; } = [];
+    public Page ClickPage { get; set; } = Page.Dashboard;
+    internal (Page Page, string Label) ClickTarget =>
+        Labels.ClickDestinations.FirstOrDefault(item => item.Page == ClickPage, Labels.ClickDestinations[0]);
+    public HashSet<QuickAction> PinnedActions { get; set; } = [];
+    public HashSet<Page> HiddenButtons { get; set; } = [];
     public HashSet<string> Hidden { get; set; } = [];
     public HashSet<string> SilentEvents { get; set; } = [];
 }
