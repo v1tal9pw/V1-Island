@@ -19,17 +19,17 @@ internal sealed partial class IslandWindow
         capturing = true;
         try
         {
-            var bounds = Display.Bounds;
             Dismiss();
             motion.Stop();
             Hide();
             layers.Children.Clear();
             await Task.Delay(150);
             if (stopping) return;
+            var screens = Wf.Screen.AllScreens.Select(s => s.Bounds).Distinct().ToArray();
+            var bounds = screens.Aggregate(Drawing.Rectangle.Union);
             using var image = new Drawing.Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
-            using (var graphics = Drawing.Graphics.FromImage(image))
-                graphics.CopyFromScreen(bounds.Location, Drawing.Point.Empty, bounds.Size);
-            using var picker = new RegionCapture(bounds, image);
+            RegionCapture.Freeze(image, bounds, screens);
+            using var picker = new RegionCapture(bounds, image, screens);
             if (picker.ShowDialog() != Wf.DialogResult.OK || stopping) return;
             var rect = picker.Selection;
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "V1 Island");
@@ -53,12 +53,22 @@ internal sealed partial class IslandWindow
 internal sealed class RegionCapture : Wf.Form
 {
     private readonly Drawing.Bitmap image;
+    private readonly Drawing.Rectangle[] monitors;
     private Drawing.Point? anchor;
     internal Drawing.Rectangle Selection { get; private set; }
 
-    internal RegionCapture(Drawing.Rectangle screen, Drawing.Bitmap bitmap)
+    internal static void Freeze(Drawing.Bitmap image, Drawing.Rectangle desktop, Drawing.Rectangle[] screens)
+    {
+        using var graphics = Drawing.Graphics.FromImage(image);
+        graphics.Clear(Drawing.Color.Black);
+        foreach (var screen in screens)
+            graphics.CopyFromScreen(screen.Location, new Drawing.Point(screen.X - desktop.X, screen.Y - desktop.Y), screen.Size);
+    }
+
+    internal RegionCapture(Drawing.Rectangle screen, Drawing.Bitmap bitmap, Drawing.Rectangle[] screens)
     {
         image = bitmap;
+        monitors = screens.Select(s => new Drawing.Rectangle(s.X - screen.X, s.Y - screen.Y, s.Width, s.Height)).ToArray();
         FormBorderStyle = Wf.FormBorderStyle.None;
         StartPosition = Wf.FormStartPosition.Manual;
         AutoScaleMode = Wf.AutoScaleMode.None;
@@ -66,6 +76,8 @@ internal sealed class RegionCapture : Wf.Form
         DoubleBuffered = true;
         ShowInTaskbar = false;
         TopMost = true;
+        // Windows may constrain the initial window to the monitor where it was created.
+        Load += (_, _) => Native.SetWindowPos(Handle, new nint(-1), screen.X, screen.Y, screen.Width, screen.Height, 0x0010);
         Cursor = Wf.Cursors.Cross;
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Wf.Keys.Escape) DialogResult = Wf.DialogResult.Cancel; };
@@ -114,10 +126,14 @@ internal sealed class RegionCapture : Wf.Form
         string label = anchor == null ? "Выделите область   ·   Esc — отмена" : $"{Selection.Width} × {Selection.Height}";
         using var font = new Drawing.Font("Segoe UI", 11, Drawing.FontStyle.Bold);
         var text = Wf.TextRenderer.MeasureText(label, font);
-        var box = new Drawing.Rectangle((Width - text.Width) / 2 - 12, 24, text.Width + 24, text.Height + 16);
-        g.FillRectangle(Drawing.Brushes.Black, box);
-        Wf.TextRenderer.DrawText(g, label, font, box, Drawing.Color.White,
-            Wf.TextFormatFlags.HorizontalCenter | Wf.TextFormatFlags.VerticalCenter);
+        foreach (var monitor in monitors)
+        {
+            var box = new Drawing.Rectangle(monitor.X + (monitor.Width - text.Width) / 2 - 12,
+                monitor.Y + 24, text.Width + 24, text.Height + 16);
+            g.FillRectangle(Drawing.Brushes.Black, box);
+            Wf.TextRenderer.DrawText(g, label, font, box, Drawing.Color.White,
+                Wf.TextFormatFlags.HorizontalCenter | Wf.TextFormatFlags.VerticalCenter);
+        }
     }
 
     internal static string Save(Drawing.Bitmap image, Drawing.Rectangle area, string folder)

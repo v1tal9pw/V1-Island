@@ -408,7 +408,7 @@ internal sealed class SettingsWindow : Window
         Toggle("Мониторинг компьютера", prefs.Hardware, v => prefs.Hardware = v),
         Paragraph("Датчики и сетевые счётчики обновляются, пока большой панели нужен виджет мониторинга.")));
 
-    private static UIElement About() => Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.0.19", 18, true),
+    private static UIElement About() => Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.0.20", 18, true),
         Paragraph("Динамический остров для Windows 11. Музыка, время, заметки и управление звуком."),
         Paragraph("Escape сворачивает остров. Колесо над капсулой регулирует звук.")));
 
