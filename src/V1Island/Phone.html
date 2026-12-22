@@ -19,15 +19,15 @@ input{position:absolute;inset:0;opacity:0;width:100%;height:100%;font-size:16px;
 </div>
 <p role="status" id="status"></p><progress hidden max="100"></progress>
 <button id="send" hidden>Отправить на ПК</button>
-<small id="help">Один файл до 2 ГиБ. Оставьте остров открытым и не меняйте сеть до конца передачи.</small>
+<small id="help">Оставьте страницу и панель на ПК открытыми и не меняйте сеть до конца передачи.</small>
 </main><script>
 const el=id=>document.getElementById(id),info=el('status'),send=el('send'),bar=document.querySelector('progress');
 let selected;
 for(const input of document.querySelectorAll('input')) input.onchange=()=>{
  const f=input.files[0];if(!f)return;
  selected=f;input.value='';
- send.hidden=f.size>2147483648;
- info.textContent=send.hidden?'Файл больше 2 ГиБ':f.name+' · '+(f.size/1048576).toFixed(2)+' МиБ';
+ send.hidden=false;
+ info.textContent=f.name+' · '+(f.size>=1073741824?(f.size/1073741824).toFixed(2)+' ГиБ':(f.size/1048576).toFixed(2)+' МиБ');
 };
 send.onclick=()=>{
  const req=new XMLHttpRequest();
@@ -35,7 +35,21 @@ send.onclick=()=>{
  req.setRequestHeader('X-Island-Name',encodeURIComponent(selected.name));
  el('choices').hidden=true;send.disabled=true;bar.hidden=false;bar.value=0;
  el('intro').textContent='Отправляю…';
- req.upload.onprogress=e=>{if(e.lengthComputable)bar.value=e.loaded/e.total*100};
+ const start=performance.now();
+ let nextUpdate=start+500;
+ req.upload.onprogress=e=>{
+  if(!selected.size || !e.loaded)return;
+  bar.value=e.loaded/selected.size*100;
+  const now=performance.now();
+  if(now<nextUpdate || e.loaded>=selected.size)return;
+  nextUpdate=now+500;
+  const rate=e.loaded*1000/(now-start),left=Math.ceil((selected.size-e.loaded)/rate);
+  const speed=rate>=1048576?(rate/1048576).toFixed(1)+' МиБ/с':(rate/1024).toFixed(1)+' КиБ/с';
+  const eta=left>=3600?Math.floor(left/3600)+' ч '+Math.floor(left/60)%60+' мин':
+   left>=60?Math.floor(left/60)+' мин '+left%60+' с':left+' с';
+  info.textContent=Math.floor(bar.value)+'% · '+speed+' · Осталось ≈ '+eta;
+ };
+ req.upload.onload=()=>{bar.value=100;info.textContent='Ждём подтверждения от ПК…'};
  function failed(message){
  info.textContent=message;el('intro').textContent='Передача не завершена';
  send.disabled=false;el('choices').hidden=false;bar.hidden=true;

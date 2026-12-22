@@ -453,9 +453,35 @@ internal sealed partial class SettingsWindow : Window
         Toggle("Мониторинг компьютера", prefs.Hardware, v => prefs.Hardware = v),
         Paragraph("Датчики и сетевые счётчики обновляются, пока большой панели нужен виджет мониторинга.")));
 
-    private static UIElement About() => Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.0.32", 18, true),
-        Paragraph("Динамический остров для Windows 11. Музыка, время, заметки и управление звуком."),
-        Paragraph("Escape сворачивает остров. Колесо над капсулой регулирует звук.")));
+    private static UIElement About()
+    {
+        const string url = "https://www.donationalerts.com/r/v1tal99";
+        var status = Paragraph("");
+        status.Visibility = Visibility.Collapsed;
+        var support = Ui.Button("Поддержать на DonationAlerts", () =>
+        {
+            try
+            {
+                using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                status.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                status.Text = $"Не удалось открыть браузер. Откройте ссылку вручную — {url}";
+                status.Visibility = Visibility.Visible;
+            }
+        });
+        support.ToolTip = url;
+        support.HorizontalAlignment = HorizontalAlignment.Left;
+        Ui.Primary(support);
+        return Ui.Stack(
+            Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.0.34", 18, true),
+                Paragraph("Динамический остров для Windows 11. Музыка, время, заметки и управление звуком."),
+                Paragraph("Escape сворачивает остров. Колесо над капсулой регулирует звук."))),
+            Ui.Card(Ui.Stack(Ui.Text("Поддержать проект", 15, true),
+                Paragraph("V1 Island всегда будет бесплатной. Если вам нравится приложение, вы можете поддержать его разработку добровольным донатом."),
+                support, status)));
+    }
 
     private static TextBlock Paragraph(string text)
     {

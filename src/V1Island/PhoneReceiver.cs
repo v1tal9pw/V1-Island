@@ -18,7 +18,7 @@ internal sealed partial class IslandWindow
         var body = Ui.Stack();
         var status = Ui.Text("Подготовка…", 13, true);
         status.TextWrapping = TextWrapping.Wrap;
-        var hint = Ui.Text("Только доверенная сеть · HTTP без шифрования\nОдин файл до 2 ГиБ · 5 минут на подключение", 12, quiet: true);
+        var hint = Ui.Text("Только доверенная сеть · HTTP без шифрования\nОдин файл · 5 минут на начало передачи", 12, quiet: true);
         hint.TextWrapping = TextWrapping.Wrap;
         hint.Margin = new Thickness(0, 5, 0, 5);
         body.Margin = new Thickness(0, 6, 0, 0);
@@ -101,7 +101,21 @@ internal sealed partial class IslandWindow
 
 internal static class PhoneReceiver
 {
-    private const long Limit = 2L * 1024 * 1024 * 1024;
+    private const long Reserve = 64L * 1024 * 1024;
+
+    [DllImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool GetFreeSpace(string directory, out long available, nint total, nint free);
+
+    private static string TransferStatus(long received, long length, double seconds)
+    {
+        double rate = received / seconds;
+        double remaining = Math.Ceiling((length - received) / rate);
+        string eta = remaining >= 3600 ? $"{Math.Floor(remaining / 3600)} ч {Math.Floor(remaining / 60) % 60} мин"
+            : remaining >= 60 ? $"{Math.Floor(remaining / 60)} мин {remaining % 60} с" : $"{remaining} с";
+        string speed = rate >= 1048576 ? $"{rate / 1048576:F1} МиБ/с" : $"{rate / 1024:F1} КиБ/с";
+        return $"Получено {Math.Floor(100d * received / length)}% · {speed}\nОсталось ≈ {eta}";
+    }
+
     private static readonly byte[] PageBytes = ReadPage();
 
     private static byte[] ReadPage()
@@ -136,7 +150,7 @@ internal static class PhoneReceiver
         {
             options.Listen(address, 0);
             options.Limits.MaxConcurrentConnections = 12;
-            options.Limits.MaxRequestBodySize = Limit;
+            options.Limits.MaxRequestBodySize = null;
             options.Limits.MaxRequestHeadersTotalSize = 16384;
             options.AddServerHeader = false;
         });
@@ -159,7 +173,7 @@ internal static class PhoneReceiver
                 return;
             }
             if (!HttpMethods.IsPost(req.Method) || !req.Headers.TryGetValue("X-Island-Name", out var encoded) ||
-                req.ContentLength is not long length || length < 0 || length > Limit ||
+                req.ContentLength is not long length || length < 0 ||
                 (req.Headers.Origin.Count > 0 && req.Headers.Origin.ToString() != "http://" + req.Host.Value))
             { res.StatusCode = 400; return; }
             if (Interlocked.CompareExchange(ref claimed, 1, 0) != 0) { res.StatusCode = 409; return; }
@@ -167,28 +181,33 @@ internal static class PhoneReceiver
             bool saved = false;
             try
             {
-                lifetime.CancelAfter(TimeSpan.FromMinutes(30));
+                lifetime.CancelAfter(Timeout.InfiniteTimeSpan);
                 using var upload = CancellationTokenSource.CreateLinkedTokenSource(token, context.RequestAborted);
                 string name = SafeName(Uri.UnescapeDataString(encoded.ToString()));
                 Directory.CreateDirectory(directory);
-                var drive = Path.GetPathRoot(directory);
-                if (drive is { Length: 3 } && new DriveInfo(drive).AvailableFreeSpace < length + 64L * 1024 * 1024)
+                if (!GetFreeSpace(Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar, out long available, 0, 0))
+                    throw new IOException("Не удалось проверить свободное место");
+                if (length > available - Reserve)
                 { res.StatusCode = 507; return; }
                 temp = Path.Combine(directory, $".{Guid.NewGuid():N}.part");
                 await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
                 {
                     byte[] buffer = new byte[128 * 1024];
                     long total = 0;
-                    int last = -1;
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    long nextUpdate = 500;
+                    progress.Report("Приём файла…");
                     while (total < length)
                     {
                         int n = await req.Body.ReadAsync(buffer, upload.Token);
                         if (n == 0) throw new EndOfStreamException();
                         await file.WriteAsync(buffer.AsMemory(0, n), upload.Token);
                         total += n;
-                        int percent = (int)(100 * total / length);
-                        if (percent != last) progress.Report($"Получено {percent}%");
-                        last = percent;
+                        if (clock.ElapsedMilliseconds >= nextUpdate && total < length)
+                        {
+                            progress.Report(TransferStatus(total, length, clock.Elapsed.TotalSeconds));
+                            nextUpdate = clock.ElapsedMilliseconds + 500;
+                        }
                     }
                 }
                 upload.Token.ThrowIfCancellationRequested();
@@ -205,14 +224,14 @@ internal static class PhoneReceiver
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or OperationCanceledException)
             {
-                if (!res.HasStarted) res.StatusCode = 500;
+                if (!res.HasStarted) res.StatusCode = ex.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) ? 507 : 500;
             }
             finally
             {
                 if (!saved)
                 {
-                    if (temp != null) try { File.Delete(temp); } catch (IOException) { }
-                    progress.Report("Передача прервана. Можно повторить");
+                    if (temp != null) try { File.Delete(temp); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                    progress.Report(res.StatusCode == 507 ? "На ПК мало свободного места" : "Передача прервана. Можно повторить");
                     lifetime.CancelAfter(TimeSpan.FromMinutes(5));
                     Interlocked.Exchange(ref claimed, 0);
                 }
