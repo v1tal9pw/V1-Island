@@ -220,7 +220,7 @@ internal static class Ui
         return new Grid { Children = { field, overlay } };
     }
 
-    internal static Button Menu(string label, IEnumerable<(string Label, Action Action)> choices, string? prefix = null)
+    internal static Button Menu(string label, IEnumerable<(string Label, Action Action)> choices, string? prefix = null, string? shortcutGroup = null)
     {
         var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         var button = Button(label + "  ▾", () => menu.IsOpen = true);
@@ -240,6 +240,8 @@ internal static class Ui
             };
             menu.Items.Add(item);
         }
+        menu.Tag = shortcutGroup ?? prefix?.TrimEnd(' ', '·') ?? "";
+        menu.PreviewMouseRightButtonUp += (_, e) => IslandWindow.AssignMenuShortcut(button, menu, e);
         menu.PlacementTarget = button;
         button.ContextMenu = menu;
         return button;

@@ -44,6 +44,23 @@ internal static class Native
         const int extendedStyle = -20, transparent = 0x20, noActivate = 0x08000000;
         SetWindowLongW(hwnd, extendedStyle, GetWindowLongW(hwnd, extendedStyle) | transparent | noActivate);
     }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public uint Size, Flags;
+        public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public Rect CaretRect;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+
+    internal static bool MovingOrSizingWindow()
+    {
+        const uint inMoveSize = 0x0002;
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+        return GetGUIThreadInfo(0, ref info) && ((info.Flags & inMoveSize) != 0 || info.MoveSize != 0);
+    }
+
     [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] internal static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll")] internal static extern bool GetCursorPos(out Point point);

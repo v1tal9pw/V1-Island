@@ -60,6 +60,30 @@ internal sealed partial class IslandWindow
         return sleepShortcut;
     }
 
+    private void StartSleep(int minutes, bool shutdown)
+    {
+        sleepStarted = Environment.TickCount64;
+        sleepDue = sleepStarted + minutes * 60000L;
+        shutdownWhenDue = shutdown;
+        sleepResult = "";
+    }
+
+    private void ExtendSleep()
+    {
+        if (sleepDue == null) return;
+        sleepDue += 300000;
+        UpdateSleepLabels();
+    }
+
+    private void CancelSleep()
+    {
+        if (sleepDue == null) return;
+        sleepDue = null;
+        sleepResult = "Таймер отменён";
+        UpdateSleepLabels();
+        if (sleepBadge != null || opened && page == Page.Sleep) Render();
+    }
+
     private UIElement SleepView()
     {
         sleepReadout = Ui.Text("", 20, true);
@@ -67,16 +91,8 @@ internal sealed partial class IslandWindow
         var panel = Ui.Stack(Ui.Text("Таймер сна", 16, true), sleepReadout.WithMargin(new Thickness(0, 8, 0, 12)));
         if (sleepDue != null)
         {
-            panel.Children.Add(Ui.Row(Ui.Button("Добавить 5 минут", () =>
-            {
-                if (sleepDue != null) sleepDue += 300000;
-                UpdateSleepLabels();
-            }), Ui.Button("Отменить таймер", () =>
-            {
-                sleepDue = null;
-                sleepResult = "Таймер отменён";
-                Open(Page.Sleep);
-            })));
+            panel.Children.Add(Ui.Row(Ui.Button("Добавить 5 минут", ExtendSleep),
+                Ui.Button("Отменить таймер", CancelSleep)));
         }
         else
         {
@@ -94,10 +110,7 @@ internal sealed partial class IslandWindow
                 void Arm()
                 {
                     if (!opened || page != Page.Sleep || sleepDue != null) return;
-                    sleepStarted = Environment.TickCount64;
-                    sleepDue = sleepStarted + count * 60000L;
-                    shutdownWhenDue = shutdown;
-                    sleepResult = "";
+                    StartSleep(count, shutdown);
                     Open(Page.Sleep);
                 }
                 if (!shutdown) { Arm(); return; }

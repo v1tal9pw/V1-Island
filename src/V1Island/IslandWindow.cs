@@ -27,12 +27,14 @@ internal sealed partial class IslandWindow : Window
     private readonly IslandMotion motion;
     private readonly Preferences prefs;
     private nint hwnd, usb;
-    private bool opened, hiddenByGame, expandedHover, stopping, hotkeyRegistered, revealRequiresExit;
+    private bool opened, hiddenByGame, expandedHover, stopping, revealRequiresExit;
     private long? enteredEdge, leftPreview;
     private bool anticipating;
     private System.Drawing.Rectangle revealZone, dropZone;
     private const int DropWidth = 420, DropHeight = 132;
-    private bool dropPreview, dragFromOutside;
+    private bool dropPreview, dragFromOutside, windowDrag;
+    private nint dragWindow;
+    private Native.Rect dragBounds;
     private IslandState state;
     private Page page = Page.Home;
     private Notice? activeNotice;
@@ -94,8 +96,17 @@ internal sealed partial class IslandWindow : Window
         {
             if (opened && !choosingFavorite && !draggingShelfFiles && !(layers.IsMouseOver || context?.IsOpen == true)) Collapse();
         };
+        PreviewMouseRightButtonUp += (_, e) =>
+        {
+            if (opened && ShortcutTarget(e, PanelScope) is { } id)
+            {
+                OpenSettings();
+                settings?.EditShortcut(id);
+            }
+        };
         PreviewKeyDown += (_, e) =>
         {
+            if (opened && HandleLocalShortcut(e, PanelScope, layers)) return;
             if (e.Key != Key.Escape) return;
             e.Handled = true;
             if (cancelShelfRename != null) { cancelShelfRename(); return; }
@@ -139,7 +150,7 @@ internal sealed partial class IslandWindow : Window
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
         usb = Native.WatchUsb(hwnd);
         ApplyStyle();
-        UpdateHotkey();
+        RegisterShortcuts();
         Render(animate: false);
     }
 
@@ -157,7 +168,7 @@ internal sealed partial class IslandWindow : Window
                 handled = true;
                 return 3;
             case Native.HotkeyMessage:
-                Dispatcher.BeginInvoke(() => { if (opened) Collapse(); else Open(); });
+                DispatchShortcut((int)w);
                 handled = true;
                 break;
             case Native.ProcessActivateMessage:
@@ -196,7 +207,7 @@ internal sealed partial class IslandWindow : Window
         SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         SystemEvents.PowerModeChanged -= PowerChanged;
         if (usb != 0) Native.UnregisterDeviceNotification(usb);
-        if (hwnd != 0) { Native.UnregisterHotKey(hwnd, 1); Native.WatchMouse(hwnd, false); }
+        if (hwnd != 0) { ReleaseShortcuts(); Native.WatchMouse(hwnd, false); }
     }
 
     private DateTime forceUntil;
@@ -228,11 +239,53 @@ internal sealed partial class IslandWindow : Window
 
     }
 
+    private bool IsWindowDrag(bool pressed)
+    {
+        if (!pressed)
+        {
+            dragWindow = 0;
+            windowDrag = false;
+            return false;
+        }
+        // Keep ignoring this gesture through snap previews and changes of focus.
+        if (windowDrag) return true;
+        if (Native.MovingOrSizingWindow()) return windowDrag = true;
+
+        // Some custom title bars reposition the window outside the system move loop.
+        var foreground = Native.GetForegroundWindow();
+        if (foreground == 0 || foreground == hwnd || !Native.GetWindowRect(foreground, out var bounds))
+            return false;
+        if (foreground == dragWindow)
+        {
+            if (bounds.Left != dragBounds.Left || bounds.Top != dragBounds.Top ||
+                bounds.Right != dragBounds.Right || bounds.Bottom != dragBounds.Bottom)
+                windowDrag = true;
+        }
+        else
+        {
+            dragWindow = foreground;
+            dragBounds = bounds;
+        }
+        return windowDrag;
+    }
+
     private void TrackPointer()
     {
         if (capturing || opened || draggingShelfFiles || hiddenByGame || !Native.GetCursorPos(out var point)) return;
 
         bool pressed = Native.GetAsyncKeyState(1) < 0;
+        if (IsWindowDrag(pressed))
+        {
+            dragFromOutside = false;
+            enteredEdge = leftPreview = null;
+            revealRequiresExit = revealZone.Contains(point.X, point.Y);
+            if (dropPreview || anticipating || expandedHover)
+            {
+                dropPreview = anticipating = expandedHover = false;
+                Render(animate: false);
+            }
+            return;
+        }
         bool insideDrop = dropZone.Contains(point.X, point.Y);
         if (!pressed) dragFromOutside = false;
         else if (!insideDrop) dragFromOutside = true;
@@ -371,7 +424,7 @@ internal sealed partial class IslandWindow : Window
     {
         if (IsVisible) Dismiss();
         if (settings is { IsVisible: true }) { settings.Activate(); return; }
-        settings = new SettingsWindow(prefs, extras, ApplySettings, () => hotkeyRegistered, this);
+        settings = new SettingsWindow(prefs, extras, ApplySettings, this);
         settings.Show();
         settings.Activate();
     }
@@ -387,7 +440,6 @@ internal sealed partial class IslandWindow : Window
         store.Write("preferences", prefs);
         extras.SetWeatherPlace(prefs.WeatherPlace);
         ApplyStyle();
-        UpdateHotkey();
         if (prefs.DoNotDisturb)
         {
             queue.Clear();
@@ -404,21 +456,11 @@ internal sealed partial class IslandWindow : Window
         Application.Current.Resources["Accent"] = new SolidColorBrush(color);
     }
 
-    private void UpdateHotkey()
-    {
-        Native.UnregisterHotKey(hwnd, 1);
-        hotkeyRegistered = false;
-        var input = prefs.Hotkey.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (input.Length < 2 || !Enum.TryParse<Key>(input[^1], true, out var key)) return;
-        uint modifiers = 0;
-        foreach (var part in input[..^1])
-            modifiers |= part.ToLowerInvariant() switch { "alt" => 1u, "ctrl" => 2u, "shift" => 4u, "win" => 8u, _ => 0u };
-        if (modifiers > 0) hotkeyRegistered = Native.RegisterHotKey(hwnd, 1, modifiers | 0x4000, (uint)KeyInterop.VirtualKeyFromKey(key));
-    }
-
     private void Enqueue(Notice notice)
     {
         if (capturing || stopping || hiddenByGame || prefs.DoNotDisturb || prefs.SilentEvents.Contains(notice.Category)) return;
+        // Keep the mute control under the pointer while its indicator updates.
+        if (state == IslandState.Compact && microphoneIndicators.Count > 0 && notice.Key == "mic-mute") return;
         // Keep transport buttons under the pointer while the player updates.
         if (state == IslandState.Compact && expandedHover && countdown.State == null &&
             notice.Key is "track" or "playback") return;
@@ -473,7 +515,7 @@ internal sealed partial class IslandWindow : Window
     private void RestartNotice()
     {
         expiration.Stop();
-        expiration.Interval = TimeSpan.FromSeconds(Math.Clamp(prefs.NoticeSeconds, 2, 4));
+        expiration.Interval = TimeSpan.FromSeconds(Math.Clamp(prefs.DurationFor(activeNotice?.Key == "track"), 2, 4));
         expiration.Start();
     }
 
@@ -489,7 +531,8 @@ internal sealed partial class IslandWindow : Window
             ? IslandState.Compact : IslandState.Idle;
 
     internal double CapsuleWidth => (countdown.State != null ? 268d : media.Current != null ? 372d : 188d) * prefs.CapsuleScale
-        + (sleepDue.HasValue ? SleepBadgeWidth : 0);
+        + (sleepDue.HasValue ? SleepBadgeWidth : 0) + CapsuleButtonSpace * prefs.SelectedCapsuleItems.Count()
+        - (prefs.ShowCapsuleFiles ? 0 : 35); // 28 DIP кнопка и 7 DIP отступ
 
     private Page renderedPage;
     private void Render(bool animate = true)
@@ -522,7 +565,7 @@ internal sealed partial class IslandWindow : Window
         dropZone = new System.Drawing.Rectangle(Math.Clamp(center - dropWidth / 2, screen.Bounds.Left,
             Math.Max(screen.Bounds.Left, screen.Bounds.Right - dropWidth)), screen.Bounds.Top, dropWidth, (int)Math.Round(DropHeight * dpi));
         pointer.IsEnabled = !opened;
-        double radius = target switch { IslandState.Idle => 3, IslandState.Compact when dropPreview => 16, IslandState.Compact => prefs.CapsuleRadius, IslandState.Notification => 14, _ => prefs.Radius };
+        double radius = target switch { IslandState.Idle => 3, IslandState.Compact when dropPreview => 16, IslandState.Compact => prefs.CapsuleRadius, IslandState.Notification => prefs.NotificationRadius(activeNotice?.Key == "track"), _ => prefs.Radius };
         double zoom = dropPreview ? 1 : prefs.FitScale(screen, dpi, w, h, target,
             target == IslandState.Notification ? prefs.NoticeMultiplier(activeNotice?.Key == "track") : 1);
         double speed = animate ? MotionScale : 0;

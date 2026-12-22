@@ -26,13 +26,6 @@ internal sealed partial class IslandWindow
 
     private FrameworkElement CompactWithShelf()
     {
-        var shortcut = shelfFiles.Length == 0
-            ? Ui.Button("Открыть полку файлов", () => Open(Page.Files), FileGlyph)
-            : FileDragButton($"{shelfFiles.Length}", "Файлы на полке", shelfFiles, () => Open(Page.Files));
-        shortcut.Padding = new Thickness(5, 0, 5, 0);
-        shortcut.MinWidth = 28;
-        shortcut.Margin = new Thickness(0, 0, 7, 0);
-        shortcut.VerticalAlignment = VerticalAlignment.Center;
         FrameworkElement content = CompactView();
         if (sleepDue.HasValue)
         {
@@ -40,7 +33,21 @@ internal sealed partial class IslandWindow
             UpdateSleepLabels();
             content = Ui.Split(content, sleepBadge);
         }
-        return Ui.Split(content, shortcut);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var item in prefs.SelectedCapsuleItems) buttons.Children.Add(CapsuleButton(item));
+        if (prefs.ShowCapsuleFiles)
+        {
+            var shortcut = shelfFiles.Length == 0
+                ? Ui.Button("Открыть полку файлов", () => Open(Page.Files), FileGlyph)
+                : FileDragButton($"{shelfFiles.Length}", "Файлы на полке", shelfFiles, () => Open(Page.Files));
+            shortcut.Padding = new Thickness(5, 0, 5, 0);
+            shortcut.MinWidth = 28;
+            shortcut.Margin = new Thickness(0, 0, 7, 0);
+            shortcut.VerticalAlignment = VerticalAlignment.Center;
+            buttons.Children.Add(shortcut);
+        }
+        if (buttons.Children.Count == 0) return content;
+        return Ui.Split(content, buttons);
     }
 
     private UIElement FileShelfView()

@@ -78,15 +78,22 @@ internal sealed class Preferences
     public double HideDelay { get; set; } = 550;
     public double RevealWidth { get; set; } = 120;
     public double RevealHeight { get; set; } = 12;
+    public double TrackRadius { get; set; } = 14;
+    public double NoticeRadius { get; set; } = 14;
+    internal double NotificationRadius(bool track) => track ? TrackRadius : NoticeRadius;
     public double TrackNoticeScale { get; set; } = 1;
     public double TrackNoticeWidth { get; set; } = 360;
+    public double NoticeWidth { get; set; } = 328;
     public double NoticeScale { get; set; } = 1;
     internal (double Width, double Height) NoticeSize(bool track) =>
-        track ? (Math.Clamp(TrackNoticeWidth, 270, 560), 112) : (328, 66);
+        track ? (Math.Clamp(TrackNoticeWidth, 270, 560), 112) : (Math.Clamp(NoticeWidth, 240, 560), 66);
     internal double NoticeMultiplier(bool track) => Math.Clamp(track ? TrackNoticeScale : NoticeScale, .65, 1.6);
 
+    public double? TrackSeconds { get; set; }
+    internal double DurationFor(bool track) => track ? TrackSeconds ?? NoticeSeconds : NoticeSeconds;
     public double NoticeSeconds { get; set; } = 3;
     public string Monitor { get; set; } = "";
+    public Dictionary<string, string> Shortcuts { get; set; } = [];
     public string Hotkey { get; set; } = "Alt+Space";
     public bool Acrylic { get; set; } = true;
     public bool DoNotDisturb { get; set; }
@@ -100,6 +107,10 @@ internal sealed class Preferences
     public Page ClickPage { get; set; } = Page.Dashboard;
     internal (Page Page, string Label) ClickTarget =>
         Labels.ClickDestinations.FirstOrDefault(item => item.Page == ClickPage, Labels.ClickDestinations[0]);
+    public bool ShowCapsuleFiles { get; set; } = true;
+    public List<string> CapsuleButtons { get; set; } = [];
+    internal IEnumerable<CapsuleItem> SelectedCapsuleItems => CapsuleButtons.Distinct()
+        .Select(id => CapsuleItem.Options.FirstOrDefault(item => item.Id == id)).OfType<CapsuleItem>();
     public HashSet<QuickAction> PinnedActions { get; set; } = [];
     public HashSet<Page> HiddenButtons { get; set; } = [];
     public HashSet<string> Hidden { get; set; } = [];

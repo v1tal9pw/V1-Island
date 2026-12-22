@@ -20,6 +20,7 @@ internal sealed partial class IslandWindow
 
     private void ResetViewReferences()
     {
+        microphoneIndicators.Clear();
         cancelShelfRename = null;
         sleepBadge = null;
         sleepReadout = null;
@@ -513,8 +514,7 @@ internal sealed partial class IslandWindow
         }
         var playback = audio.Endpoints(DataFlow.Render);
         var capture = audio.Endpoints(DataFlow.Capture);
-        var muteMic = Ui.Button("Выключить / включить микрофон", () => audio.ToggleMute(true));
-        muteMic.IsEnabled = audio.InputAvailable;
+        var muteMic = MicrophoneButton(withLabel: true);
         content.Children.Add(Ui.Card(Ui.Stack(EndpointPicker("Общий выход Windows", audio.OutputId, playback),
             EndpointPicker("Микрофон", audio.InputId, capture),
             Ui.Row(muteMic, Ui.Button("Обновить список", () => Open(Page.Audio))))));
@@ -547,7 +547,7 @@ internal sealed partial class IslandWindow
 
     private FrameworkElement AppOutputPicker(AppSession app, Endpoint[] devices)
     {
-        var menu = Ui.Menu("", []);
+        var menu = Ui.Menu("", [], shortcutGroup: app.Name);
         menu.HorizontalAlignment = HorizontalAlignment.Stretch;
         var popup = menu.ContextMenu!;
         var actual = Ui.Text(app.Active ? "Сейчас играет через " + app.Output : "Пауза · " + app.Output, 11, quiet: true);
@@ -560,9 +560,8 @@ internal sealed partial class IslandWindow
             AutomationProperties.SetName(menu, app.Name + " · Выход · " + label);
         }
         SetLabel(audio.AppOutput(app.Id), devices);
-        popup.Opened += (_, _) =>
+        void Populate(Endpoint[] outputs)
         {
-            var outputs = audio.Endpoints(DataFlow.Render);
             var selected = audio.AppOutput(app.Id);
             popup.Items.Clear();
             void Add(string? id, string name)
@@ -590,7 +589,9 @@ internal sealed partial class IslandWindow
             }
             Add(null, "По умолчанию · " + (outputs.FirstOrDefault(d => d.Id == audio.OutputId)?.Name ?? "Windows"));
             foreach (var output in outputs) Add(output.Id, output.Name);
-        };
+        }
+        Populate(devices);
+        popup.Opened += (_, _) => Populate(audio.Endpoints(DataFlow.Render));
         return Ui.Stack(menu, actual.WithMargin(new Thickness(1, 4, 0, 0)));
     }
 
@@ -601,7 +602,7 @@ internal sealed partial class IslandWindow
             {
                 if (audio.Select(endpoint.Id)) Dispatcher.BeginInvoke(() => { if (opened && page == Page.Audio) Open(Page.Audio); }, DispatcherPriority.ApplicationIdle);
                 else Feedback("Windows не удалось выбрать аудиоустройство.");
-            }))));
+            }))), shortcutGroup: label);
         menu.MaxWidth = 360;
         menu.IsEnabled = endpoints.Length > 0;
         menu.HorizontalAlignment = HorizontalAlignment.Left;
@@ -610,6 +611,11 @@ internal sealed partial class IslandWindow
 
     private void UpdateVolume()
     {
+        if (microphoneIndicators.Count > 0)
+        {
+            var muted = audio.MicMuted;
+            foreach (var update in microphoneIndicators) update(muted);
+        }
         if (volumeSlider != null)
         {
             Ui.Set(volumeSlider, audio.Volume);

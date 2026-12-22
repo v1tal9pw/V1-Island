@@ -31,16 +31,19 @@ internal sealed partial class IslandWindow
         return Ui.Stack(Ui.Row(notesTab, tasksTab), tasksSelected ? TaskEditor() : NoteEditor());
     }
 
+    private void NewNote()
+    {
+        store.AddNote("");
+        tasksSelected = false;
+        noteIndex = store.Notes().Count - 1;
+        Open(Page.Notes);
+        Dispatcher.BeginInvoke(() => noteEditor?.Focus(), DispatcherPriority.Input);
+    }
+
     private FrameworkElement NoteEditor()
     {
         var notes = store.Notes();
-        var add = Ui.Button("Новая заметка", () =>
-        {
-            store.AddNote("");
-            noteIndex = store.Notes().Count - 1;
-            Open(Page.Notes);
-            Dispatcher.BeginInvoke(() => noteEditor?.Focus(), DispatcherPriority.Input);
-        });
+        var add = Ui.Button("Новая заметка", NewNote);
         if (notes.Count == 0) return Ui.Card(Ui.Stack(Ui.Text("Здесь будут ваши заметки", 13, quiet: true), Ui.Row(add)));
         noteIndex = Math.Clamp(noteIndex, 0, notes.Count - 1);
         var note = notes[noteIndex];
@@ -129,7 +132,6 @@ internal sealed partial class IslandWindow
         }
         else
         {
-            if (audio.InputAvailable) lines.Add(audio.MicMuted ? "Микрофон выключен" : "Микрофон включён");
             if (system.Microphone.Count > 0) lines.Add("Микрофон · " + string.Join(", ", system.Microphone));
             if (system.Camera.Count > 0) lines.Add("Камера · " + string.Join(", ", system.Camera));
         }
@@ -170,17 +172,14 @@ internal sealed partial class IslandWindow
             if (prefs.DoNotDisturb) Ui.Primary(toggle);
             return toggle;
         }
-        if (action == QuickAction.Microphone)
-        {
-            var mic = Ui.Button("Заглушить / включить микрофон", () => audio.ToggleMute(true), Glyph.Mic);
-            mic.IsEnabled = audio.InputAvailable;
-            return mic;
-        }
-        return Ui.Button("Настройки звука Windows", () =>
-        {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute = true }); }
-            catch (System.ComponentModel.Win32Exception) { Feedback("Не удалось открыть настройки Windows."); }
-        }, Glyph.Volume);
+        if (action == QuickAction.Microphone) return MicrophoneButton();
+        return Ui.Button("Настройки звука Windows", OpenWindowsSound, Glyph.Volume);
+    }
+
+    private void OpenWindowsSound()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { Feedback("Не удалось открыть настройки Windows."); }
     }
 
     private FrameworkElement QuickActions()

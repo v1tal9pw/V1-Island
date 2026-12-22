@@ -3,12 +3,22 @@ using Microsoft.Win32;
 
 namespace V1Island;
 
-internal sealed record Favorite(string Name, string Target, bool Website);
+internal sealed record Favorite(string Name, string Target, bool Website, Guid Id = default);
 
 internal sealed partial class IslandWindow
 {
     private bool choosingFavorite;
-    private List<Favorite> Favorites() => store.Read<List<Favorite>>("favorites") ?? [];
+    private List<Favorite> Favorites()
+    {
+        var items = store.Read<List<Favorite>>("favorites") ?? [];
+        // Stable identity keeps a binding attached through renames and reordering.
+        if (items.Any(f => f.Id == Guid.Empty))
+        {
+            items = items.Select(f => f.Id == Guid.Empty ? f with { Id = Guid.NewGuid() } : f).ToList();
+            store.Write("favorites", items);
+        }
+        return items;
+    }
 
     private static bool Website(string text) => Uri.TryCreate(text, UriKind.Absolute, out var address)
         && address.Scheme is "http" or "https" && address.Host.Length != 0 && address.UserInfo.Length == 0;
@@ -45,7 +55,7 @@ internal sealed partial class IslandWindow
         if (name.Length == 0) name = target;
         if (!website && Path.GetExtension(name).ToLowerInvariant() is ".exe" or ".lnk")
             name = Path.GetFileNameWithoutExtension(name);
-        items.Insert(0, new(name, target, website));
+        items.Insert(0, new(name, target, website, Guid.NewGuid()));
         SaveFavorites(items);
         Feedback("Добавлено в избранное · " + name);
     }
@@ -76,24 +86,33 @@ internal sealed partial class IslandWindow
         finally { choosingFavorite = false; }
     }
 
+    private IslandCommand FavoriteCommand(Favorite item) =>
+        new("favorite." + item.Id, "Запуск избранного", item.Name, () =>
+        {
+            var current = Favorites().FirstOrDefault(f => f.Id == item.Id);
+            if (current != null) LaunchFavorite(current);
+        });
+
+    private void LaunchFavorite(Favorite item)
+    {
+        if (item.Website ? !Website(item.Target) :
+            !Path.IsPathFullyQualified(item.Target) || !(File.Exists(item.Target) || Directory.Exists(item.Target)))
+        {
+            Feedback("Объект недоступен. Проверьте адрес или путь.");
+            return;
+        }
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(item.Target) { UseShellExecute = true });
+            Collapse();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+        { Feedback("Windows не удалось открыть этот объект"); }
+    }
+
     private Button FavoriteButton(Favorite item)
     {
-        var button = Ui.Button(item.Name, () =>
-        {
-            if (item.Website ? !Website(item.Target) :
-                !Path.IsPathFullyQualified(item.Target) || !(File.Exists(item.Target) || Directory.Exists(item.Target)))
-            {
-                Feedback("Объект недоступен. Проверьте адрес или путь.");
-                return;
-            }
-            try
-            {
-                using var process = Process.Start(new ProcessStartInfo(item.Target) { UseShellExecute = true });
-                Collapse();
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
-            { Feedback("Windows не удалось открыть этот объект"); }
-        });
+        var button = Ui.Button(item.Name, () => LaunchFavorite(item));
         button.Content = Ui.Text(item.Name, 12, true);
         button.ToolTip = item.Target;
         return button;
@@ -155,7 +174,7 @@ internal sealed partial class IslandWindow
                     SaveFavorites(items);
                 }, "\uE74A");
                 first.IsEnabled = items[0] != item;
-                var remove = Ui.Button("Убрать из избранного", () => { items.Remove(item); SaveFavorites(items); }, Glyph.Close);
+                var remove = Ui.Button("Убрать из избранного", () => { items.Remove(item); Bind(FavoriteCommand(item), ""); SaveFavorites(items); }, Glyph.Close);
                 var actions = Ui.Row(first, Ui.Button("Переименовать", Rename, "\uE70F"), remove);
                 launch.VerticalAlignment = VerticalAlignment.Top;
                 actions.Margin = new Thickness(7, 0, 0, 0);

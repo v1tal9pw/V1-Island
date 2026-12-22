@@ -43,7 +43,7 @@ internal sealed partial class IslandWindow
         double height = panel ? prefs.DashboardHeight : 42 * prefs.CapsuleScale;
         if (notifications) (width, height) = prefs.NoticeSize(!other);
         double zoom = prefs.FitScale(screen, dpi, width, height, next, notifications ? prefs.NoticeMultiplier(!other) : 1);
-        double radius = notifications ? 14 : panel ? prefs.Radius : prefs.CapsuleRadius;
+        double radius = notifications ? prefs.NotificationRadius(!other) : panel ? prefs.Radius : prefs.CapsuleRadius;
         opened = panel;
         page = Page.Dashboard;
         if (!ReferenceEquals(glass.Resources["Accent"], accent)) glass.Resources["Accent"] = accent;
@@ -91,6 +91,8 @@ internal sealed partial class IslandWindow
     }
 }
 
+internal enum AppearanceTab { Capsule, Panel, Track, Notices }
+
 internal sealed class AppearancePreview : DockPanel
 {
     private readonly Preferences prefs;
@@ -100,20 +102,35 @@ internal sealed class AppearancePreview : DockPanel
     private readonly Border sample;
     private readonly Border mirror = new() { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top };
     private readonly TextBlock dimensions = Ui.Text("", 11, quiet: true);
-    private readonly Button compact, dashboard;
+    private readonly Button[] tabs;
     private readonly Brush inactive = Ui.Solid(26, 181, 205, 255);
     private SolidColorBrush accent = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
-    private bool panel, widgets, notifications, other;
+    internal AppearanceTab Tab { get; set; }
+    internal event Action<AppearanceTab>? TabChanged;
+    private bool widgets;
+    private bool PanelSelected => Tab == AppearanceTab.Panel;
+    private bool Notifications => Tab is AppearanceTab.Track or AppearanceTab.Notices;
+    private bool Other => Tab == AppearanceTab.Notices;
     private IslandWindow? desktop;
 
     internal AppearancePreview(Preferences prefs, Window settings, IslandWindow source)
     {
         (this.prefs, this.settings, this.source) = (prefs, settings, source);
         Margin = new Thickness(0, 0, 0, 10);
-        compact = Ui.Button("Капсула", () => Refresh(false));
-        dashboard = Ui.Button("Панель", () => Refresh(true));
-        var header = Ui.Split(dimensions, Ui.Row(compact, dashboard));
+        string[] labels = ["Капсула", "Панель", "Играет сейчас", "Уведомления"];
+        tabs = labels.Select((label, index) => Ui.Button(label, () =>
+        {
+            if (Tab != (AppearanceTab)index) TabChanged?.Invoke((AppearanceTab)index);
+        })).ToArray();
+        var navigation = new AutoNavigation();
+        foreach (var tab in tabs)
+        {
+            tab.Padding = new Thickness(7, 4, 7, 4);
+            tab.Margin = new Thickness(0, 0, 4, 4);
+            navigation.Children.Add(tab);
+        }
+        var header = Ui.Stack(navigation, dimensions.WithMargin(new Thickness(1, 1, 0, 6)));
         SetDock(header, Dock.Top);
         Children.Add(header);
         var sky = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, .6) };
@@ -154,32 +171,16 @@ internal sealed class AppearancePreview : DockPanel
         if (desktop != null) Update(false);
     }
 
-    internal void ShowSection(bool appearance, bool showWidgets, bool showNotifications)
+    internal void ShowSection(bool appearance, bool showWidgets)
     {
         widgets = showWidgets;
-        notifications = showNotifications;
-        sample.Visibility = notifications ? Visibility.Visible : Visibility.Collapsed;
-        LastChildFill = notifications;
-        other = false;
-        compact.Content = notifications ? "Трек" : "Капсула";
-        dashboard.Content = notifications ? "Другие" : "Панель";
-        System.Windows.Automation.AutomationProperties.SetName(compact, (string)compact.Content);
-        System.Windows.Automation.AutomationProperties.SetName(dashboard, (string)dashboard.Content);
-        Visibility = appearance || notifications ? Visibility.Visible : Visibility.Collapsed;
+        sample.Visibility = Notifications ? Visibility.Visible : Visibility.Collapsed;
+        LastChildFill = Notifications;
+        Visibility = appearance ? Visibility.Visible : Visibility.Collapsed;
         Update(true);
     }
 
-    internal bool PanelSelected => panel;
-    internal event Action? PanelChanged;
-
-    internal void Refresh(bool? showPanel = null)
-    {
-        bool changed = showPanel.HasValue && showPanel.Value != (notifications ? other : panel);
-        if (notifications) other = showPanel ?? other;
-        else panel = showPanel ?? panel;
-        Update(changed || widgets);
-        if (changed && !notifications) PanelChanged?.Invoke();
-    }
+    internal void Refresh(bool rebuild = false) => Update(rebuild || widgets);
 
     private void Update(bool rebuild)
     {
@@ -194,15 +195,17 @@ internal sealed class AppearancePreview : DockPanel
             desktop = new IslandWindow(source, new WindowInteropHelper(settings).Handle);
             mirror.Background = new VisualBrush(desktop.PreviewSurface) { Stretch = Stretch.Uniform };
         }
-        bool second = notifications ? other : panel;
-        compact.Background = second ? inactive : accent;
-        dashboard.Background = second ? accent : inactive;
-        desktop.UpdatePreview(source, !notifications && (panel || widgets), rebuild, !source.IsVisible, accent, notifications, other);
+        for (int i = 0; i < tabs.Length; i++) tabs[i].Background = (int)Tab == i ? accent : inactive;
+        desktop.UpdatePreview(source, PanelSelected || widgets, rebuild, !source.IsVisible, accent,
+            !widgets && Notifications, Other);
         Resize();
     }
 
     private void Resize()
     {
+        bool notifications = !widgets && Notifications;
+        bool other = Other;
+        bool panel = PanelSelected || widgets;
         if (notifications && (stage.ActualWidth <= 0 || stage.ActualHeight <= 0)) return;
         var screen = prefs.Display();
         double width = panel ? prefs.DashboardWidth : source.CapsuleWidth;

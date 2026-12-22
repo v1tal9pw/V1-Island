@@ -24,12 +24,11 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     internal event Action? Changed;
     internal event Action<Notice>? Notify;
     internal bool Available => output != null;
-    internal bool InputAvailable => input != null;
     internal string? OutputId => outputId;
     internal string? InputId => inputId;
     internal double Volume => Read(() => (output?.AudioEndpointVolume.MasterVolumeLevelScalar ?? 0) * 100);
     internal bool Muted => Read(() => output?.AudioEndpointVolume.Mute ?? false);
-    internal bool MicMuted => Read(() => input?.AudioEndpointVolume.Mute ?? false);
+    internal bool? MicMuted => Read(() => input?.AudioEndpointVolume.Mute);
 
     internal void Start()
     {
@@ -46,7 +45,7 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         Update(ref input, ref inputId, newInput, InputChanged, DataFlow.Capture);
         lastVolume = (float)Volume;
         lastMute = Muted;
-        lastMic = input == null ? null : MicMuted;
+        lastMic = MicMuted;
         RefreshHeadphones();
         initialized = true;
         Changed?.Invoke();
@@ -126,7 +125,7 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     {
         if (disposed) return;
         if (lastMic != data.Muted)
-            Notify?.Invoke(new("Микрофон", data.Muted ? "Микрофон выключен" : "Микрофон включён", input?.FriendlyName ?? "", Glyph.Mic));
+            Notify?.Invoke(new("Микрофон", data.Muted ? "Микрофон выключен" : "Микрофон включён", input?.FriendlyName ?? "", Glyph.Mic, Key: "mic-mute"));
         lastMic = data.Muted;
         Changed?.Invoke();
     });
