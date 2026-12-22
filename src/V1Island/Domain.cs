@@ -120,7 +120,7 @@ internal sealed class Preferences
 internal sealed record Note(long Id, string Text, int Color);
 internal sealed record Todo(long Id, string Text, bool Done, int Priority, int Position);
 internal sealed record ClockState(DateTimeOffset? End, double Seconds, double Initial, string Mode, bool Rest);
-internal sealed record Notice(string Category, string Title, string Detail, string Icon, int Priority = 1, double? Progress = null, string? Key = null)
+internal sealed record Notice(string Category, string Title, string Detail, string Icon, int Priority = 1, double? Progress = null, string? Key = null, bool? MicMuted = null)
 {
     internal string Identity => Key ?? Category;
 }

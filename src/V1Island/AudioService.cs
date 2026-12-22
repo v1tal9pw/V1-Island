@@ -125,7 +125,7 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     {
         if (disposed) return;
         if (lastMic != data.Muted)
-            Notify?.Invoke(new("Микрофон", data.Muted ? "Микрофон выключен" : "Микрофон включён", input?.FriendlyName ?? "", Glyph.Mic, Key: "mic-mute"));
+            Notify?.Invoke(new("Микрофон", data.Muted ? "Микрофон выключен" : "Микрофон включён", input?.FriendlyName ?? "", Glyph.Mic, Priority: 2, Key: "mic-mute", MicMuted: data.Muted));
         lastMic = data.Muted;
         Changed?.Invoke();
     });

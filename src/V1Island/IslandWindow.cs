@@ -459,13 +459,19 @@ internal sealed partial class IslandWindow : Window
     private void Enqueue(Notice notice)
     {
         if (capturing || stopping || hiddenByGame || prefs.DoNotDisturb || prefs.SilentEvents.Contains(notice.Category)) return;
+        bool micChanged = notice.Key == "mic-mute";
+        if (micChanged && opened)
+        {
+            Feedback(notice.Title);
+            return;
+        }
         // Keep the mute control under the pointer while its indicator updates.
-        if (state == IslandState.Compact && microphoneIndicators.Count > 0 && notice.Key == "mic-mute") return;
+        if (micChanged && expandedHover && state == IslandState.Compact && microphoneIndicators.Count > 0) return;
         // Keep transport buttons under the pointer while the player updates.
         if (state == IslandState.Compact && expandedHover && countdown.State == null &&
             notice.Key is "track" or "playback") return;
         bool trackChanged = notice.Key == "track";
-        if (!opened && !expandedHover && !trackChanged) return;
+        if (!opened && !expandedHover && !trackChanged && !micChanged) return;
         if (trackChanged)
         {
             // The dashboard refreshes its own player. Never replay an old track from its queue.
@@ -480,7 +486,7 @@ internal sealed partial class IslandWindow : Window
         if (notice.Key == "playback" && activeNotice?.Key == "track") return;
         var now = DateTime.UtcNow;
         foreach (var key in recent.Where(p => p.Value.Until <= now).Select(p => p.Key).ToArray()) recent.Remove(key);
-        if (!trackChanged && recent.TryGetValue(notice.Identity, out var last) && last.Notice == notice) return;
+        if (!trackChanged && !micChanged && recent.TryGetValue(notice.Identity, out var last) && last.Notice == notice) return;
         recent[notice.Identity] = (notice, now.AddSeconds(4));
         if (activeNotice?.Identity == notice.Identity)
         {

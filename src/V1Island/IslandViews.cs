@@ -87,7 +87,7 @@ internal sealed partial class IslandWindow
         };
     }
 
-    private static Grid MicroLayout(string glyph, string title, FrameworkElement right, Track? track)
+    private Grid MicroLayout(string glyph, string title, FrameworkElement right, Track? track)
     {
         var left = track is { Art: not null } ? Cover(track, 26) : Ui.Tile(glyph, size: 23);
         left.Margin = new Thickness(0, 0, 9, 0);
@@ -96,6 +96,7 @@ internal sealed partial class IslandWindow
         labelRow.Children.Add(left);
         var caption = Ui.Text(title, 12, true);
         if (track != null) ShowClippedText(caption);
+        if (track != null) AnimatePlayerChange(track, left, caption, null);
         labelRow.Children.Add(caption);
         return Ui.Split(labelRow, right).WithMargin(new Thickness(9, 0, 11, 0));
     }
@@ -117,11 +118,20 @@ internal sealed partial class IslandWindow
                 Ui.Text(notice.Detail, 13, quiet: true));
             info.VerticalAlignment = VerticalAlignment.Center;
             foreach (var line in info.Children.OfType<TextBlock>().Skip(1)) ShowClippedText(line);
+            SlideIn(info, TrackOffset);
             var card = new DockPanel { Margin = new Thickness(16, 0, 16, 0), Children = { art, info } };
             AutomationProperties.SetName(card, notice.Title + " " + notice.Detail);
             return card;
         }
         var icon = Ui.Tile(notice.Icon, size: 38);
+        if (notice.MicMuted is bool muted)
+        {
+            icon.Background = muted ? Ui.Solid(245, 188, 46, 63) : Ui.Solid(230, 21, 132, 105);
+            var mark = MicMark(Ui.Icon(Glyph.Mic, 16, Brushes.White), out var slash);
+            icon.Child = mark;
+            SetMicMark(mark, slash, muted, true);
+        }
+        else Pulse(icon);
         icon.Margin = new Thickness(0, 0, 10, 0);
         DockPanel.SetDock(icon, Dock.Left);
         var title = Ui.Text(notice.Title, 14, true);
@@ -140,6 +150,7 @@ internal sealed partial class IslandWindow
             text.Children.Add(line);
         }
         text.VerticalAlignment = VerticalAlignment.Center;
+        SlideIn(text, 9);
         var view = new DockPanel { Margin = new Thickness(12, 0, 13, 0), Children = { icon, text } };
         AutomationProperties.SetName(view, notice.Title + " " + notice.Detail);
         return view;
@@ -333,6 +344,7 @@ internal sealed partial class IslandWindow
         toggle.IsEnabled = media.CanToggle;
         toggle.MinWidth = 34;
         if (track?.Playing == true) toggle.Background = accent;
+        if (track != null) AnimatePlayerChange(track, cover, text, toggle.Content as FrameworkElement);
 
         if (!full)
         {
@@ -372,14 +384,17 @@ internal sealed partial class IslandWindow
         return content;
     }
 
-    private static void AnimateCover(Border cover, double milliseconds)
+    private void AnimateCover(Border cover, double milliseconds)
     {
         if (milliseconds <= 0) return;
         var duration = TimeSpan.FromMilliseconds(milliseconds);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var scale = new ScaleTransform();
         cover.RenderTransformOrigin = new Point(.5, .5);
-        cover.RenderTransform = scale;
+        var shift = new TranslateTransform();
+        cover.RenderTransform = new TransformGroup { Children = { scale, shift } };
+        shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(TrackOffset * .45, 0, duration)
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
         var settle = new DoubleAnimation(.92, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, settle);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, settle);
@@ -409,23 +424,15 @@ internal sealed partial class IslandWindow
 
     private async Task ControlMedia(string action, double fraction = 0)
     {
+        if (action is "prev" or "next")
+            previousUntil = action == "prev" ? Environment.TickCount64 + 2500 : 0;
         if (!await media.Send(action, fraction) && opened) Feedback("Медиасессия не приняла команду.");
     }
-
-    private (string Title, string Artist)? displayedTrack;
 
     private void RefreshMediaCard()
     {
         if (mediaHost == null) return;
-        var newCard = MediaContents(page is Page.Player or Page.Dashboard);
-        mediaHost.Child = newCard;
-        if (media.Current is { } song && displayedTrack != (song.Title, song.Artist))
-        {
-            displayedTrack = (song.Title, song.Artist);
-            if (MotionScale > 0)
-                newCard.BeginAnimation(OpacityProperty, new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(210 * MotionScale))
-                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
-        }
+        mediaHost.Child = MediaContents(page is Page.Player or Page.Dashboard);
         UpdateLiveValues();
     }
 
@@ -629,6 +636,7 @@ internal sealed partial class IslandWindow
     {
         noticeFeedback = text;
         if (feedback == null) return;
+        if (text.Length > 0 && feedback.Text != text) SlideIn(feedback, 8);
         feedback.Text = text;
         feedback.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

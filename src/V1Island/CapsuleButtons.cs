@@ -38,12 +38,7 @@ internal sealed partial class IslandWindow
         var button = Ui.Button(withLabel ? "Выключить / включить микрофон" : "Заглушить / включить микрофон",
             () => audio.ToggleMute(true));
         var icon = Ui.Icon(Glyph.Mic);
-        var slash = new Line
-        {
-            X1 = 1, Y1 = 1, X2 = 17, Y2 = 17, Stroke = Brushes.White, StrokeThickness = 2,
-            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
-        };
-        var mark = new Grid { Width = 18, Height = 18, Children = { icon, slash } };
+        var mark = MicMark(icon, out var slash);
         var caption = Ui.Text("", 12);
         var content = new StackPanel { Orientation = Orientation.Horizontal, Children = { mark } };
         if (withLabel) content.Children.Add(caption.WithMargin(new Thickness(6, 0, 0, 0)));
@@ -54,6 +49,7 @@ internal sealed partial class IslandWindow
         void Update(bool? muted)
         {
             if (initialized && muted == last) return;
+            bool animate = initialized && last.HasValue && muted.HasValue;
             initialized = true;
             last = muted;
             string state = muted switch
@@ -72,7 +68,7 @@ internal sealed partial class IslandWindow
             AutomationProperties.SetItemStatus(button, state);
             AutomationProperties.SetHelpText(button, (string)button.ToolTip);
             caption.Text = state;
-            slash.Visibility = muted == true ? Visibility.Visible : Visibility.Collapsed;
+            SetMicMark(mark, slash, muted == true, animate);
             icon.Foreground = muted.HasValue ? Ui.Ink : Ui.Muted;
             if (muted == true) button.Background = Ui.Solid(245, 188, 46, 63);
             else button.ClearValue(Control.BackgroundProperty);
