@@ -1,10 +1,53 @@
 ﻿using System.Diagnostics;
+using System.Windows.Media.Animation;
 
 namespace V1Island;
 
 internal sealed partial class IslandWindow
 {
     private long? sleepDue;
+    private long sleepStarted;
+    private const double SleepBadgeWidth = 100;
+    private SleepBadge? sleepBadge;
+
+    private sealed class SleepBadge : Grid
+    {
+        private readonly TextBlock clock = Ui.Text("", 13, true);
+        private readonly TextBlock moon = Ui.Icon("\uE708", 15, Ui.Accent);
+        private readonly ScaleTransform remaining = new();
+        private bool initialized;
+
+        internal SleepBadge(bool shutdown)
+        {
+            Width = SleepBadgeWidth - 12;
+            Margin = new Thickness(4, 0, 8, 0);
+            Height = 24;
+            VerticalAlignment = VerticalAlignment.Center;
+            ToolTip = shutdown ? "Таймер сна · Выключение ПК" : "Таймер сна · Пауза музыки";
+            moon.HorizontalAlignment = HorizontalAlignment.Left;
+            clock.HorizontalAlignment = HorizontalAlignment.Right;
+            Children.Add(moon);
+            Children.Add(clock);
+            var line = new Border { Background = Ui.Accent, RenderTransform = remaining, CornerRadius = new CornerRadius(1) };
+            Children.Add(new Border { Height = 2, Background = Ui.Solid(42, 255, 255, 255),
+                VerticalAlignment = VerticalAlignment.Bottom, Child = line, CornerRadius = new CornerRadius(1) });
+        }
+
+        internal void Refresh(TimeSpan time, long left, long total, double motion)
+        {
+            clock.Text = time.TotalHours >= 1
+                ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+                : $"{time.Minutes:00}:{time.Seconds:00}";
+            double fraction = Math.Clamp((double)left / total, 0, 1);
+            if (!initialized || motion <= 0) remaining.ScaleX = fraction;
+            else remaining.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(fraction, TimeSpan.FromMilliseconds(Math.Min(950, 850 * motion))));
+            initialized = true;
+            if (left <= 60000 && motion > 0)
+                moon.BeginAnimation(OpacityProperty, new DoubleAnimation(1, .45, TimeSpan.FromMilliseconds(440))
+                    { AutoReverse = true, FillBehavior = FillBehavior.Stop, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        }
+    }
     private bool shutdownWhenDue;
     private string sleepResult = "";
     private TextBlock? sleepReadout;
@@ -51,7 +94,8 @@ internal sealed partial class IslandWindow
                 void Arm()
                 {
                     if (!opened || page != Page.Sleep || sleepDue != null) return;
-                    sleepDue = Environment.TickCount64 + count * 60000L;
+                    sleepStarted = Environment.TickCount64;
+                    sleepDue = sleepStarted + count * 60000L;
                     shutdownWhenDue = shutdown;
                     sleepResult = "";
                     Open(Page.Sleep);
@@ -82,7 +126,9 @@ internal sealed partial class IslandWindow
         string? active = null;
         if (sleepDue is { } due)
         {
-            var time = TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, due - Environment.TickCount64) / 1000d));
+            long left = Math.Max(0, due - Environment.TickCount64);
+            var time = TimeSpan.FromSeconds(Math.Ceiling(left / 1000d));
+            sleepBadge?.Refresh(time, left, due - sleepStarted, MotionScale);
             active = $"{(shutdownWhenDue ? "Выключение" : "Пауза")} · {(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}";
         }
         if (sleepReadout != null) sleepReadout.Text = active ?? (sleepResult.Length > 0 ? sleepResult : "Задайте время");
@@ -94,6 +140,7 @@ internal sealed partial class IslandWindow
         UpdateSleepLabels();
         if (sleepDue is not { } due || Environment.TickCount64 < due || stopping) return;
         sleepDue = null;
+        if (sleepBadge != null) Render();
         if (shutdownWhenDue)
         {
             if (Environment.TickCount64 - due > 30000)

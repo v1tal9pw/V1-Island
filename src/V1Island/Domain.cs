@@ -30,17 +30,26 @@ internal static class Labels
 
 internal enum QuickAction { Favorites, Capture, Performance, Sleep, Quiet, Microphone, Sound }
 internal enum TransitionStyle { Smooth, Spring, Quick }
-internal enum GlassColor { Graphite, Ocean, Violet, Amber }
+internal enum GlassColor { Graphite, Ocean, Violet, Amber, Emerald, Rose, Ice, Copper }
 
 internal sealed class Preferences
 {
     internal Wf.Screen Display() => Wf.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == Monitor) ??
         Wf.Screen.PrimaryScreen ?? Wf.Screen.AllScreens[0];
 
-    internal double FitScale(Wf.Screen screen, double dpi, double width, double height, double multiplier = 1) =>
-        Math.Min(Scale * multiplier, Math.Max(.55, Math.Min((screen.WorkingArea.Width / dpi - 12) / width,
+    internal double FitScale(Wf.Screen screen, double dpi, double width, double height, IslandState state, double multiplier = 1) =>
+        Math.Min(ScaleFor(state) * multiplier, Math.Max(.55, Math.Min((screen.WorkingArea.Width / dpi - 12) / width,
             (screen.WorkingArea.Height / dpi - 12) / height)));
 
+    internal double ScaleFor(IslandState state) => state switch
+    {
+        IslandState.Compact or IslandState.Idle => CapsuleZoom ?? Scale,
+        IslandState.Dashboard or IslandState.Expanded => PanelZoom ?? Scale,
+        _ => Scale
+    };
+
+    public double? CapsuleZoom { get; set; }
+    public double? PanelZoom { get; set; }
     public double Scale { get; set; } = 1;
     public double Horizontal { get; set; } = 50;
     public double Flare { get; set; } = 34;
@@ -148,6 +157,11 @@ internal sealed class Store : IDisposable
 
     internal void Write<T>(string key, T value) => Run("INSERT INTO state VALUES ($key,$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         ("$key", key), ("$value", JsonSerializer.Serialize(value)));
+
+    internal void WriteRenamedShelf(string[] paths, List<Favorite> favorites) =>
+        Run("INSERT INTO state VALUES ('file-shelf',$paths),('favorites',$favorites) " +
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("$paths", JsonSerializer.Serialize(paths)), ("$favorites", JsonSerializer.Serialize(favorites)));
 
     internal List<Note> Notes()
     {

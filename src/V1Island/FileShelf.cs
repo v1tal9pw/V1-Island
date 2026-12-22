@@ -11,6 +11,8 @@ internal sealed partial class IslandWindow
     private static readonly Brush DropRim = Ui.Solid(245, 133, 198, 255);
     private string[] shelfFiles = [];
     private bool draggingShelfFiles;
+    private Action? cancelShelfRename;
+    private string? revealRenamedPath;
 
     private static FrameworkElement DropView()
     {
@@ -31,7 +33,14 @@ internal sealed partial class IslandWindow
         shortcut.MinWidth = 28;
         shortcut.Margin = new Thickness(0, 0, 7, 0);
         shortcut.VerticalAlignment = VerticalAlignment.Center;
-        return Ui.Split(CompactView(), shortcut);
+        FrameworkElement content = CompactView();
+        if (sleepDue.HasValue)
+        {
+            sleepBadge = new SleepBadge(shutdownWhenDue);
+            UpdateSleepLabels();
+            content = Ui.Split(content, sleepBadge);
+        }
+        return Ui.Split(content, shortcut);
     }
 
     private UIElement FileShelfView()
@@ -63,11 +72,108 @@ internal sealed partial class IslandWindow
             remove.Margin = new Thickness(5, 0, 0, 0);
             var pin = Ui.Button("Добавить в избранное", () => AddFavorite(path), "\uE734");
             pin.Margin = new Thickness(5, 0, 0, 0);
-            var row = Ui.Stack(Ui.Split(file, new StackPanel { Orientation = Orientation.Horizontal, Children = { pin, remove } }));
-            if (File.Exists(path)) row.Children.Add(FileActions(path));
-            content.Children.Add(Ui.Card(row, true));
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { pin, remove } };
+            var header = new Border { Child = Ui.Split(file, buttons) };
+            var row = Ui.Stack(header);
+            var exists = File.Exists(path);
+            if (exists)
+            {
+                if (Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
+                {
+                    var rename = Ui.Button($"Переименовать на диске: {name}", () => EditScreenshot(header, path), "\uE70F");
+                    rename.Margin = new Thickness(5, 0, 0, 0);
+                    buttons.Children.Insert(0, rename);
+                    if (path == revealRenamedPath) row.Loaded += (_, _) => row.BringIntoView();
+                }
+                row.Children.Add(FileActions(path));
+            }
+            content.Children.Add(Ui.Card(exists && IsShelfImage(path) ? WithShelfPreview(path, row) : row, true));
         }
+        revealRenamedPath = null;
         return content;
+    }
+
+    private void EditScreenshot(Border header, string path)
+    {
+        cancelShelfRename?.Invoke();
+        var original = header.Child;
+        var extension = Path.GetExtension(path);
+        var input = new TextBox { Text = Path.GetFileNameWithoutExtension(path), MaxLength = 255 };
+        AutomationProperties.SetName(input, "Имя снимка");
+        void Cancel()
+        {
+            cancelShelfRename = null;
+            header.Child = original;
+            Feedback("");
+        }
+        void Save()
+        {
+            string name = input.Text.Trim();
+            if (name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) name = name[..^extension.Length].TrimEnd();
+            if (name.Length == 0 || name.EndsWith('.') || name.Length + extension.Length > 255 ||
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                System.Text.RegularExpressions.Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]) *(?:\.|$)",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                Feedback("Введите допустимое имя файла Windows без пути.");
+                input.Focus();
+                return;
+            }
+            string target = Path.Combine(Path.GetDirectoryName(path)!, name + extension);
+            if (path == target) { Cancel(); return; }
+            if (!StringComparer.OrdinalIgnoreCase.Equals(path, target) && (File.Exists(target) || Directory.Exists(target)))
+            {
+                Feedback("Это имя уже занято. Выберите другое.");
+                input.Focus();
+                return;
+            }
+            try
+            {
+                RenameScreenshot(path, target);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+                Microsoft.Data.Sqlite.SqliteException or System.Text.Json.JsonException)
+            {
+                Feedback("Не удалось переименовать снимок. Проверьте имя и доступ к файлу.");
+                return;
+            }
+            revealRenamedPath = target;
+            Render(animate: false);
+            Feedback("Переименовано · " + Path.GetFileName(target));
+        }
+        var save = Ui.Button("Сохранить имя", Save, "\uE73E");
+        Ui.Primary(save);
+        var controls = new StackPanel { Orientation = Orientation.Horizontal,
+            Children = { Ui.Text(extension, 12, quiet: true).WithMargin(new Thickness(5, 0, 8, 0)),
+                save, Ui.Button("Отменить переименование", Cancel, Glyph.Close) } };
+        input.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Save(); } };
+        header.Child = Ui.Split(input, controls);
+        cancelShelfRename = Cancel;
+        input.Focus();
+        input.SelectAll();
+        input.BringIntoView();
+    }
+
+    private void RenameScreenshot(string path, string target)
+    {
+        var match = StringComparer.OrdinalIgnoreCase;
+        var paths = shelfFiles.Select(p => match.Equals(p, path) ? target : p).Distinct(match).ToArray();
+        var favorites = Favorites();
+        for (int i = 0; i < favorites.Count; i++)
+        {
+            var item = favorites[i];
+            if (item.Website || !match.Equals(item.Target, path)) continue;
+            favorites[i] = item with { Target = target,
+                Name = item.Name == Path.GetFileName(path) ? Path.GetFileName(target) : item.Name };
+        }
+        File.Move(path, target, overwrite: false);
+        try { store.WriteRenamedShelf(paths, favorites); }
+        catch
+        {
+            File.Move(target, path, overwrite: false);
+            throw;
+        }
+        shelfFiles = paths;
     }
 
     private Button FileDragButton(string label, string description, string[] paths, Action click)
@@ -76,6 +182,12 @@ internal sealed partial class IslandWindow
         button.Content = Ui.Text(label, 12, true);
         button.ToolTip = description;
         AutomationProperties.SetName(button, description);
+        EnableFileDrag(button, paths);
+        return button;
+    }
+
+    private void EnableFileDrag(Button button, string[] paths)
+    {
         Point? start = null;
         button.PreviewMouseLeftButtonDown += (_, e) => start = e.GetPosition(this);
         button.PreviewMouseLeftButtonUp += (_, _) => start = null;
@@ -89,7 +201,6 @@ internal sealed partial class IslandWindow
             e.Handled = true;
             DragShelfFiles(button, paths);
         };
-        return button;
     }
 
     private void DragShelfFiles(Button source, string[] paths)

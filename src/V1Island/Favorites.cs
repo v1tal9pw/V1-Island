@@ -167,6 +167,7 @@ internal sealed partial class IslandWindow
             }
             if (list.Children.Count == 0)
                 list.Children.Add(Ui.Text(items.Count == 0 ? "Добавьте объект здесь или нажмите звезду на полке файлов." : "Ничего не найдено", 13, quiet: true));
+            Ui.Paginate(list, 3);
         }
         search.TextChanged += (_, _) => Filter();
         Filter();

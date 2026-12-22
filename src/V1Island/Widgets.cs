@@ -81,6 +81,8 @@ internal sealed partial class IslandWindow
         content.Children.Add(Ui.Hint(entry, hint).WithMargin(new Thickness(0, 0, 0, 9)));
 
         var tasks = store.Tasks();
+        var rows = Ui.Stack();
+        content.Children.Add(rows);
         if (tasks.Count == 0) content.Children.Add(Ui.Text("Список задач пуст", 13, quiet: true));
         for (int i = 0; i < tasks.Count; ++i)
         {
@@ -98,8 +100,9 @@ internal sealed partial class IslandWindow
                 if (index + 1 < tasks.Count) yield return ("Опустить", () => { store.Swap(task, tasks[index + 1]); Open(Page.Notes); });
             }
             order.IsEnabled = tasks.Count > 1;
-            content.Children.Add(Ui.Card(Ui.Stack(toggle, Ui.Row(priority, order)), true));
+            rows.Children.Add(Ui.Card(Ui.Stack(toggle, Ui.Row(priority, order)), true));
         }
+        Ui.Paginate(rows, 3);
         if (tasks.Count > 0) content.Children.Add(Ui.Button("Удалить выполненные", () => { store.ClearTasks(); Open(Page.Notes); }));
         return content;
     }

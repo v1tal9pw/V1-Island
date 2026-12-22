@@ -12,6 +12,22 @@ internal sealed class AutoTiles : Panel
         const double gap = 11;
         double width = Math.Max(0, (available.Width - gap) / 2);
         var visible = InternalChildren.Cast<UIElement>().Where(x => x.Visibility != Visibility.Collapsed).ToArray();
+        // On wide layouts distribute large cards first, keeping the next
+        // free space available for shorter widgets.
+        if (available.Width >= 840 && visible.Length >= 6)
+        {
+            double column = (available.Width - gap * 2) / 3;
+            var heights = new double[3];
+            foreach (var child in visible) child.Measure(new Size(column, double.PositiveInfinity));
+            foreach (var child in visible.OrderByDescending(x => x.DesiredSize.Height))
+            {
+                int index = Array.IndexOf(heights, heights.Min());
+                double h = child.DesiredSize.Height;
+                cells.Add((child, new Rect(index * (column + gap), heights[index], column, h)));
+                heights[index] += h;
+            }
+            return new Size(available.Width, heights.Max());
+        }
         foreach (var child in visible) child.Measure(new Size(width, double.PositiveInfinity));
         var ordered = visible.OrderByDescending(x => x.DesiredSize.Height).ToArray();
         // A wide shortcut row can remove several lines of wrapping.
@@ -42,6 +58,49 @@ internal sealed class AutoTiles : Panel
     {
         foreach (var cell in cells) cell.Child.Arrange(cell.Bounds);
         return finalSize;
+    }
+}
+
+// Measure at the actual panel width first. When space is tight, give wrapping
+// controls the full logical width of the scaled view, including hit testing.
+internal sealed class FitContent : Decorator
+{
+    private readonly ScaleTransform scale = new();
+    private double factor = 1;
+
+    internal FitContent(UIElement content)
+    {
+        Child = new Border { Child = content, RenderTransform = scale };
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        Child.Measure(new Size(available.Width, double.PositiveInfinity));
+        double height = Child.DesiredSize.Height;
+        factor = height > available.Height && available.Height > 0 ? available.Height / height : 1;
+        if (factor < 1)
+        {
+            // Wider layouts often need fewer lines. Find the largest fitting scale.
+            double upper = 1;
+            for (int i = 0; i < 5 && upper - factor > .01; i++)
+            {
+                double candidate = (factor + upper) / 2;
+                Child.Measure(new Size(available.Width / candidate, double.PositiveInfinity));
+                if (Child.DesiredSize.Height * candidate <= available.Height) factor = candidate;
+                else upper = candidate;
+            }
+            Child.Measure(new Size(available.Width / factor, double.PositiveInfinity));
+        }
+        return new Size(available.Width, Math.Min(height, available.Height));
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        if (size.Height <= 0 || size.Width <= 0) return size;
+        double zoom = Math.Min(factor, size.Height / Math.Max(1, Child.DesiredSize.Height));
+        scale.ScaleX = scale.ScaleY = zoom;
+        Child.Arrange(new Rect(0, 0, size.Width / zoom, size.Height / zoom));
+        return size;
     }
 }
 

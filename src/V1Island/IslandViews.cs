@@ -20,6 +20,8 @@ internal sealed partial class IslandWindow
 
     private void ResetViewReferences()
     {
+        cancelShelfRename = null;
+        sleepBadge = null;
         sleepReadout = null;
         sleepShortcut = null;
         notificationCover = null;
@@ -196,8 +198,9 @@ internal sealed partial class IslandWindow
         feedback.Visibility = string.IsNullOrWhiteSpace(noticeFeedback) ? Visibility.Collapsed : Visibility.Visible;
         DockPanel.SetDock(feedback, Dock.Bottom);
         root.Children.Add(feedback);
-        root.Children.Add(page == Page.Dashboard ? DashboardView(entryMs) : Ui.Scroll(page switch
+        UIElement body = page switch
         {
+            Page.Dashboard => DashboardView(entryMs),
             Page.Favorites => FavoritesView(),
             Page.Sleep => SleepView(),
             Page.Performance => PerformanceView(),
@@ -210,7 +213,8 @@ internal sealed partial class IslandWindow
             Page.Audio => AudioView(true),
             Page.Files => FileShelfView(),
             _ => HomeView()
-        }));
+        };
+        root.Children.Add(page is Page.Files or Page.Audio ? Ui.Scroll(body) : new FitContent(body));
         return root;
     }
 
@@ -275,18 +279,25 @@ internal sealed partial class IslandWindow
             }
         }
         var configure = Ui.Button("Настроить виджеты", () => { OpenSettings(); settings?.ShowWidgets(); });
-        if (auto != null) return Ui.Scroll(Ui.Stack(auto, configure));
+        if (auto != null) return Ui.Stack(auto, configure);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(11) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
+        if (tileEditor == null)
+        {
+            right.Children.Add(configure);
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(left);
+            grid.Children.Add(right);
+            return grid;
+        }
         var scrollRight = Ui.Scroll(right);
         Grid.SetColumn(scrollRight, 2);
         var scrollLeft = Ui.Scroll(left);
-        tileEditor?.RestoreScroll(scrollLeft, scrollRight);
+        tileEditor.RestoreScroll(scrollLeft, scrollRight);
         grid.Children.Add(scrollLeft);
         grid.Children.Add(scrollRight);
-        if (tileEditor == null) right.Children.Add(configure);
         return grid;
     }
 
@@ -354,7 +365,8 @@ internal sealed partial class IslandWindow
         {
             var menu = Ui.Menu("Медиаплеер", choices);
             menu.HorizontalAlignment = HorizontalAlignment.Left;
-            content.Children.Add(menu);
+            if (page == Page.Player) transport.Children.Add(menu);
+            else content.Children.Add(menu);
         }
         return content;
     }
@@ -524,7 +536,7 @@ internal sealed partial class IslandWindow
                 mute.Content = muted ? "Включить" : "Заглушить";
                 AutomationProperties.SetName(mute, mute.Content + " · " + app.Name);
             }
-            var row = Ui.Stack(Ui.Split(Ui.Text(app.Name, 13, true), mute).WithMargin(new Thickness(0, 0, 0, 6)),
+            var row = Ui.Stack(Ui.Split(MixerLabel(app), mute).WithMargin(new Thickness(0, 0, 0, 6)),
                 AppOutputPicker(app, playback),
                 Ui.Slider(app.Name + " · громкость", 100, app.Volume, value => audio.SetAppVolume(app.Id, value)));
             mixer.Children.Add(row.WithMargin(new Thickness(0, 10, 0, 3)));

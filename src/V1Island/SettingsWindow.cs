@@ -24,6 +24,7 @@ internal sealed class SettingsWindow : Window
         (this.prefs, this.extras, this.apply, this.hotkeyAvailable) = (prefs, extras, apply, hotkeyAvailable);
         this.island = island;
         preview = new AppearancePreview(prefs, this, island);
+        preview.PanelChanged += () => ShowSection(1);
         SizeChanged += (_, _) => preview.FitWindow(ActualHeight);
         Title = "Настройки V1 Island";
         UseLayoutRounding = true;
@@ -145,9 +146,13 @@ internal sealed class SettingsWindow : Window
             status);
     }
 
+    private sealed class PaletteOwner(nint handle) : Wf.IWin32Window
+    {
+        public nint Handle => handle;
+    }
     private UIElement Appearance()
     {
-        var tintNames = new[] { "Графит", "Океан", "Аметист", "Янтарь" };
+        var tintNames = new[] { "Графит", "Океан", "Аметист", "Янтарь", "Изумруд", "Роза", "Лёд", "Медь" };
         var tintPicker = Ui.Menu("Стекло · " + tintNames[(int)prefs.GlassColor], tintNames.Select((name, index) =>
             (name, (Action)(() => { prefs.GlassColor = (GlassColor)index; preview.Refresh(); apply(); }))), "Стекло · ");
         var custom = new TextBox { Text = prefs.Accent, MaxLength = 7, Width = 108, ToolTip = "Цвет акцента в формате #RRGGBB" };
@@ -166,28 +171,54 @@ internal sealed class SettingsWindow : Window
             apply();
             Report("Цвет акцента сохранён.");
         }
-        custom.TextChanged += (_, _) =>
+        string CurrentHex()
         {
             string hex = custom.Text.Trim();
-            preview.SampleAccent(hex.Length == 7 && hex[0] == '#' && hex[1..].All(Uri.IsHexDigit) ? hex : prefs.Accent);
+            return hex.Length == 7 && hex[0] == '#' && hex[1..].All(Uri.IsHexDigit) ? hex : prefs.Accent;
+        }
+        var swatch = new Border
+        {
+            Width = 25, Height = 25, CornerRadius = new CornerRadius(7),
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(prefs.Accent))
+        };
+        var palette = Ui.Button("Палитра…", () =>
+        {
+            using var dialog = new Wf.ColorDialog
+            {
+                FullOpen = true, AnyColor = true,
+                Color = System.Drawing.ColorTranslator.FromHtml(CurrentHex())
+            };
+            if (dialog.ShowDialog(new PaletteOwner(new WindowInteropHelper(this).Handle)) != Wf.DialogResult.OK) return;
+            var color = dialog.Color;
+            custom.Text = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+            SetColor();
+        });
+        custom.TextChanged += (_, _) =>
+        {
+            string hex = CurrentHex();
+            swatch.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            preview.SampleAccent(hex);
         };
         custom.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; SetColor(); } };
         var colors = Ui.Row(
             ColorButton("Синий", "#0A84FF", custom), ColorButton("Мятный", "#16B692", custom),
             ColorButton("Коралловый", "#C75B62", custom), ColorButton("Фиолетовый", "#836DE5", custom));
-        return Ui.Stack(Ui.Card(Ui.Stack(
-            Range("Масштаб", 65, 135, prefs.Scale * 100, v => prefs.Scale = v / 100, "%"),
+        var geometry = !preview.PanelSelected ? Ui.Stack(
+            Range("Масштаб капсулы", 65, 135, prefs.ScaleFor(IslandState.Compact) * 100, v => prefs.CapsuleZoom = v / 100, "%"),
             Range("Размер капсулы", 80, 130, prefs.CapsuleScale * 100, v => prefs.CapsuleScale = v / 100, "%", panel: false),
-            Range("Скругление капсулы", 6, 32, prefs.CapsuleRadius, v => prefs.CapsuleRadius = v, " DIP", panel: false),
-            Range("Скругление панелей", 0, 48, prefs.Radius, v => prefs.Radius = v, " DIP", panel: true),
+            Range("Скругление капсулы", 6, 32, prefs.CapsuleRadius, v => prefs.CapsuleRadius = v, " DIP")) : Ui.Stack(
+            Range("Масштаб панели", 65, 135, prefs.ScaleFor(IslandState.Dashboard) * 100, v => prefs.PanelZoom = v / 100, "%"),
+            Range("Скругление панели", 0, 48, prefs.Radius, v => prefs.Radius = v, " DIP", panel: true),
             Range("Ширина большой панели", 600, 920, prefs.DashboardWidth, v => prefs.DashboardWidth = v, " DIP", panel: true),
-            Range(prefs.AutoTiles ? "Макс. высота большой панели" : "Высота большой панели", 360, 720, prefs.DashboardHeight, v => prefs.DashboardHeight = v, " DIP", panel: true))),
+            Range(prefs.AutoTiles ? "Макс. высота большой панели" : "Высота большой панели", 360, 720, prefs.DashboardHeight, v => prefs.DashboardHeight = v, " DIP"));
+        return Ui.Stack(Ui.Card(geometry),
+            Ui.Text("Общие для капсулы и панели", 14, true),
             Ui.Card(Ui.Stack(tintPicker,
             Range("Насыщенность тонировки", 40, 100, prefs.Tint * 100, v => prefs.Tint = v / 100, "%"),
             Range("Яркость контура", 0, 160, prefs.GlassEdge * 100, v => prefs.GlassEdge = v / 100, "%"),
             Toggle("Полупрозрачное стекло", prefs.Acrylic, v => prefs.Acrylic = v))),
             Ui.Card(Ui.Stack(Ui.Text("Акцент", 14, true), colors,
-                Ui.Row(custom, Ui.Button("Применить цвет", SetColor)), status)));
+                Ui.Row(swatch, palette, custom, Ui.Button("Применить цвет", SetColor)), status)));
     }
 
     private Button ColorButton(string label, string hex, TextBox field)
@@ -408,7 +439,7 @@ internal sealed class SettingsWindow : Window
         Toggle("Мониторинг компьютера", prefs.Hardware, v => prefs.Hardware = v),
         Paragraph("Датчики и сетевые счётчики обновляются, пока большой панели нужен виджет мониторинга.")));
 
-    private static UIElement About() => Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.0.20", 18, true),
+    private static UIElement About() => Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.0.27", 18, true),
         Paragraph("Динамический остров для Windows 11. Музыка, время, заметки и управление звуком."),
         Paragraph("Escape сворачивает остров. Колесо над капсулой регулирует звук.")));
 

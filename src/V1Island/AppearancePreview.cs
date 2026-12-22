@@ -35,15 +35,18 @@ internal sealed partial class IslandWindow
         var next = notifications ? IslandState.Notification : panel ? IslandState.Dashboard : IslandState.Compact;
         var screen = Display;
         double dpi = Native.ScreenScale(screen);
+        rebuild |= sleepDue != source.sleepDue || shutdownWhenDue != source.shutdownWhenDue;
+        sleepDue = source.sleepDue;
+        sleepStarted = source.sleepStarted;
+        shutdownWhenDue = source.shutdownWhenDue;
         double width = panel ? prefs.DashboardWidth : CapsuleWidth;
         double height = panel ? prefs.DashboardHeight : 42 * prefs.CapsuleScale;
         if (notifications) (width, height) = prefs.NoticeSize(!other);
-        double zoom = prefs.FitScale(screen, dpi, width, height, notifications ? prefs.NoticeMultiplier(!other) : 1);
+        double zoom = prefs.FitScale(screen, dpi, width, height, next, notifications ? prefs.NoticeMultiplier(!other) : 1);
         double radius = notifications ? 14 : panel ? prefs.Radius : prefs.CapsuleRadius;
-        sleepDue = source.sleepDue;
-        shutdownWhenDue = source.shutdownWhenDue;
         opened = panel;
         page = Page.Dashboard;
+        if (!ReferenceEquals(glass.Resources["Accent"], accent)) glass.Resources["Accent"] = accent;
         if (rebuild || state != next || previewTrack != media.Current || previewTimer != (countdown.State != null)
             || shelfFiles != source.shelfFiles)
         {
@@ -53,7 +56,6 @@ internal sealed partial class IslandWindow
             shelfFiles = source.shelfFiles;
             ResetViewReferences();
             layers.Children.Clear();
-            glass.Resources["Accent"] = accent;
             FrameworkElement content;
             if (notifications)
             {
@@ -100,7 +102,7 @@ internal sealed class AppearancePreview : DockPanel
     private readonly TextBlock dimensions = Ui.Text("", 11, quiet: true);
     private readonly Button compact, dashboard;
     private readonly Brush inactive = Ui.Solid(26, 181, 205, 255);
-    private readonly SolidColorBrush accent = new();
+    private SolidColorBrush accent = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool panel, widgets, notifications, other;
     private IslandWindow? desktop;
@@ -143,7 +145,14 @@ internal sealed class AppearancePreview : DockPanel
     private void SourceVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args) => Update(true);
 
     internal void FitWindow(double height) => stage.Height = Math.Clamp((height - 300) * .55, 62, 180);
-    internal void SampleAccent(string hex) => accent.Color = (Color)ColorConverter.ConvertFromString(hex);
+    internal void SampleAccent(string hex)
+    {
+        var color = (Color)ColorConverter.ConvertFromString(hex);
+        if (accent.Color == color) return;
+        // WPF may freeze the brush once it is shared by preview resources.
+        accent = new SolidColorBrush(color);
+        if (desktop != null) Update(false);
+    }
 
     internal void ShowSection(bool appearance, bool showWidgets, bool showNotifications)
     {
@@ -160,12 +169,16 @@ internal sealed class AppearancePreview : DockPanel
         Update(true);
     }
 
+    internal bool PanelSelected => panel;
+    internal event Action? PanelChanged;
+
     internal void Refresh(bool? showPanel = null)
     {
         bool changed = showPanel.HasValue && showPanel.Value != (notifications ? other : panel);
         if (notifications) other = showPanel ?? other;
         else panel = showPanel ?? panel;
         Update(changed || widgets);
+        if (changed && !notifications) PanelChanged?.Invoke();
     }
 
     private void Update(bool rebuild)
@@ -196,6 +209,7 @@ internal sealed class AppearancePreview : DockPanel
         double height = panel ? prefs.DashboardHeight : 42 * prefs.CapsuleScale;
         if (notifications) (width, height) = prefs.NoticeSize(!other);
         double zoom = prefs.FitScale(screen, Native.ScreenScale(screen), width, height,
+            notifications ? IslandState.Notification : panel ? IslandState.Dashboard : IslandState.Compact,
             notifications ? prefs.NoticeMultiplier(!other) : 1);
         double shownHeight = panel && !notifications && desktop != null ? desktop.PreviewHeight : height * zoom;
         dimensions.Text = $"{width * zoom:0} × {shownHeight:0} DIP";

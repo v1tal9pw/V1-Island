@@ -138,6 +138,30 @@ internal static class Ui
         VerticalAlignment = VerticalAlignment.Center
     };
 
+    internal static void Paginate(Panel list, int perPage)
+    {
+        int count = list.Children.Count;
+        if (count <= perPage) return;
+        int index = 0, pages = (count + perPage - 1) / perPage;
+        var label = Text();
+        Button previous = null!, next = null!;
+        previous = Button("Предыдущая страница", () => Show(index - 1), Glyph.Previous);
+        next = Button("Следующая страница", () => Show(index + 1), Glyph.Next);
+        void Show(int page)
+        {
+            index = Math.Clamp(page, 0, pages - 1);
+            for (int i = 0; i < count; i++)
+                list.Children[i].Visibility = i / perPage == index ? Visibility.Visible : Visibility.Collapsed;
+            label.Text = $"{index + 1} / {pages}";
+            previous.IsEnabled = index > 0;
+            next.IsEnabled = index + 1 < pages;
+        }
+        var controls = Row(previous, label, next);
+        controls.HorizontalAlignment = HorizontalAlignment.Center;
+        list.Children.Add(controls);
+        Show(0);
+    }
+
     internal static ScrollViewer Scroll(UIElement content) => new()
     {
         Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,

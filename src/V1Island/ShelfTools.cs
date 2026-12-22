@@ -10,11 +10,14 @@ namespace V1Island;
 internal sealed partial class IslandWindow
 {
     private FileShareSession? share;
+    private static bool IsShelfImage(string path) => Path.GetExtension(path).ToLowerInvariant() is
+        ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tiff" or ".tif" or ".gif";
+
     private FrameworkElement FileActions(string path)
     {
         var panel = Ui.Stack();
         var actions = Ui.Row().WithMargin(new Thickness(0, 7, 0, 0));
-        if (Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tiff" or ".gif")
+        if (IsShelfImage(path))
             foreach (string format in new[] { "PNG", "JPG", "BMP" })
                 actions.Children.Add(Ui.Button(format, async () => await ConvertFile(path, format)));
         actions.Children.Add(Ui.Button("ZIP", async () => await ConvertFile(path, "ZIP")));

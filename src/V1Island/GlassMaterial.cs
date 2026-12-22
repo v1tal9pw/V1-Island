@@ -18,6 +18,10 @@ internal static class GlassMaterial
             GlassColor.Ocean => (-6, 12, 14),
             GlassColor.Violet => (13, -3, 15),
             GlassColor.Amber => (18, 8, -8),
+            GlassColor.Emerald => (-8, 24, 1),
+            GlassColor.Rose => (32, -5, 6),
+            GlassColor.Ice => (15, 28, 42),
+            GlassColor.Copper => (33, 2, -15),
             _ => (0, 0, 0)
         };
         Color Tint(int r, int g, int b) => Color.FromArgb(alpha, (byte)(r + red), (byte)(g + green), (byte)(b + blue));

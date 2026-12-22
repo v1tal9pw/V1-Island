@@ -98,6 +98,7 @@ internal sealed partial class IslandWindow : Window
         {
             if (e.Key != Key.Escape) return;
             e.Handled = true;
+            if (cancelShelfRename != null) { cancelShelfRename(); return; }
             Collapse();
         };
         expiration.Tick += (_, _) => EndNotice();
@@ -487,7 +488,8 @@ internal sealed partial class IslandWindow : Window
         dropPreview ? IslandState.Compact : activeNotice != null ? IslandState.Notification : expandedHover || anticipating
             ? IslandState.Compact : IslandState.Idle;
 
-    internal double CapsuleWidth => (countdown.State != null ? 268d : media.Current != null ? 372d : 188d) * prefs.CapsuleScale;
+    internal double CapsuleWidth => (countdown.State != null ? 268d : media.Current != null ? 372d : 188d) * prefs.CapsuleScale
+        + (sleepDue.HasValue ? SleepBadgeWidth : 0);
 
     private Page renderedPage;
     private void Render(bool animate = true)
@@ -521,7 +523,7 @@ internal sealed partial class IslandWindow : Window
             Math.Max(screen.Bounds.Left, screen.Bounds.Right - dropWidth)), screen.Bounds.Top, dropWidth, (int)Math.Round(DropHeight * dpi));
         pointer.IsEnabled = !opened;
         double radius = target switch { IslandState.Idle => 3, IslandState.Compact when dropPreview => 16, IslandState.Compact => prefs.CapsuleRadius, IslandState.Notification => 14, _ => prefs.Radius };
-        double zoom = dropPreview ? 1 : prefs.FitScale(screen, dpi, w, h,
+        double zoom = dropPreview ? 1 : prefs.FitScale(screen, dpi, w, h, target,
             target == IslandState.Notification ? prefs.NoticeMultiplier(activeNotice?.Key == "track") : 1);
         double speed = animate ? MotionScale : 0;
         double duration = (target >= previous ? prefs.OpenDuration : prefs.CloseDuration) * speed;
