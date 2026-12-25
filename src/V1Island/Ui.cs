@@ -16,6 +16,8 @@ internal static class Glyph
 internal static class Ui
 {
     internal static Brush Accent => (Brush)Application.Current.FindResource("Accent");
+    internal static Brush AccentInk => (Brush)Application.Current.FindResource("AccentInk");
+    internal static Brush Meter => (Brush)Application.Current.FindResource("Meter");
     internal static Brush Muted => (Brush)Application.Current.FindResource("MutedInk");
     internal static Brush Ink => (Brush)Application.Current.FindResource("Ink");
     internal static Brush Line => (Brush)Application.Current.FindResource("Line");
@@ -28,7 +30,9 @@ internal static class Ui
 
     internal static TextBlock Text(string text = "", double size = 13, bool bold = false, bool quiet = false)
     {
-        return new TextBlock { Text = text, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, Foreground = quiet ? Muted : Ink, VerticalAlignment = VerticalAlignment.Center };
+        var block = new TextBlock { Text = text, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center };
+        block.SetResourceReference(TextBlock.ForegroundProperty, quiet ? "MutedInk" : "Ink");
+        return block;
     }
 
     internal static TextBlock Icon(string glyph, double size = 15, Brush? brush = null) =>
@@ -80,8 +84,25 @@ internal static class Ui
         return button;
     }
 
-    internal static void Primary(Button button) =>
+    internal static Brush Contrast(Color c) =>
+        .2126 * c.ScR + .7152 * c.ScG + .0722 * c.ScB > .179 ? Brushes.Black : Brushes.White;
+
+    internal static bool WhiteTheme { get; private set; }
+    internal static Brush Paint(string key) => (Brush)Application.Current.FindResource(key);
+    internal static void ApplyTheme(bool white)
+    {
+        if (WhiteTheme == white) return;
+        var source = new Uri(white ? "White.xaml" : "Black.xaml", UriKind.Relative);
+        Application.Current.Resources.MergedDictionaries[0] = new ResourceDictionary { Source = source };
+        WhiteTheme = white;
+    }
+
+    internal static void Primary(Button button)
+    {
         button.SetResourceReference(Control.BackgroundProperty, "Accent");
+        button.SetResourceReference(Control.ForegroundProperty, "OnAccent");
+        if (button.Content is TextBlock icon) icon.SetResourceReference(TextBlock.ForegroundProperty,"OnAccent");
+    }
 
     internal static StackPanel Stack(params UIElement[] children)
     {
@@ -127,14 +148,14 @@ internal static class Ui
     internal static Border Card(UIElement content, bool dense = false) => new()
     {
         Child = content, CornerRadius = new CornerRadius(15), Padding = new Thickness(dense ? 9 : 12),
-        BorderBrush = Line, BorderThickness = new Thickness(1), Background = Solid(143, 40, 50, 66),
+        BorderBrush = Line, BorderThickness = new Thickness(1), Background = (Brush)Application.Current.FindResource("CardFill"),
         Margin = new Thickness(0, 0, 0, 7)
     };
 
     internal static Border Tile(string icon, Brush? accent = null, int size = 34) => new()
     {
         Width = size, Height = size, CornerRadius = new CornerRadius(size / 4d),
-        Background = Solid(69, 58, 109, 182), Child = Icon(icon, size / 2.2, accent ?? Accent),
+        Background = Paint("TileFill"), Child = Icon(icon, size / 2.2, accent ?? Accent),
         VerticalAlignment = VerticalAlignment.Center
     };
 
@@ -224,17 +245,27 @@ internal static class Ui
     {
         var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         var button = Button(label + "  ▾", () => menu.IsOpen = true);
-        button.SizeChanged += (_, _) => menu.MinWidth = Math.Max(168, button.ActualWidth);
+        button.Content = label;
+        button.ContentTemplate = (DataTemplate)Application.Current.FindResource("PickerLabel");
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        menu.VerticalOffset = 4;
+        menu.Opened += (_,_) =>
+        {
+            var selected = menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.IsChecked);
+            if (selected != null)
+                menu.Dispatcher.InvokeAsync(() => { if (menu.IsOpen) selected.BringIntoView(); },DispatcherPriority.Loaded);
+        };
+        button.SizeChanged += (_, _) => menu.MinWidth = Math.Clamp(button.ActualWidth,184,menu.MaxWidth);
         button.Unloaded += (_, _) => menu.IsOpen = false;
         foreach (var (title, action) in choices)
         {
             var item = new MenuItem { Header = title };
-            item.IsChecked = prefix != null && label == prefix + title;
+            item.IsChecked = label == prefix + title;
             item.Click += (_, _) =>
             {
                 action();
                 if (prefix == null) return;
-                button.Content = prefix + title + "  ▾";
+                button.Content = prefix + title;
                 AutomationProperties.SetName(button, prefix + title);
                 foreach (MenuItem choice in menu.Items) choice.IsChecked = choice == item;
             };

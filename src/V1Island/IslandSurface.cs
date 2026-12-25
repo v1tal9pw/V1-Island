@@ -73,9 +73,9 @@ internal sealed class IslandSurface : Border
             g.BezierTo(new Point(x1 - l * .35, 0), new Point(x1, depth * .23),
                 new Point(x1, depth), true, false);
             g.LineTo(new Point(x1, bottom - r), true, false);
-            g.QuadraticBezierTo(new Point(x1, bottom), new Point(x1 + r, bottom), true, false);
+            g.BezierTo(new Point(x1, bottom - r * .34), new Point(x1 + r * .34, bottom), new Point(x1 + r, bottom), true, false);
             g.LineTo(new Point(x2 - r, bottom), true, false);
-            g.QuadraticBezierTo(new Point(x2, bottom), new Point(x2, bottom - r), true, false);
+            g.BezierTo(new Point(x2 - r * .34, bottom), new Point(x2, bottom - r * .34), new Point(x2, bottom - r), true, false);
             g.LineTo(new Point(x2, depth), true, false);
             g.BezierTo(new Point(x2, depth * .23), new Point(x2 + p * .35, 0),
                 new Point(x2 + p, 0), true, false);

@@ -15,7 +15,7 @@ internal static class Labels
         (Page.Audio, "Микшер"), (Page.Buffer, "Буфер обмена"), (Page.Studio, "OBS Studio")
     ];
     internal static readonly (Page Page, string Label)[] ClickDestinations =
-        [(Page.Dashboard, "Большая панель"), .. Navigation, (Page.Timer, "Таймер"), (Page.Notes, "Заметки"), (Page.Favorites, "Избранное"),
+        [(Page.Dashboard, "Большая панель"), (Page.Writer, "Машинка"), (Page.Control, "Управление"), (Page.Actions, "Действия"), .. Navigation, (Page.Timer, "Таймер"), (Page.Notes, "Заметки"), (Page.Favorites, "Избранное"),
          (Page.Sleep, "Таймер сна"), (Page.Performance, "Нагрузка ПК")];
     internal static readonly (QuickAction Action, string Label)[] QuickActions =
     [
@@ -54,10 +54,11 @@ internal sealed class Preferences
     public double Horizontal { get; set; } = 50;
     public double Flare { get; set; } = 34;
     public double Tint { get; set; } = .86;
-    public double Radius { get; set; } = 28;
+    public double Radius { get; set; } = 36;
     public double CapsuleRadius { get; set; } = 10;
     public bool UpdatedCorners { get; set; }
     public double CapsuleScale { get; set; } = 1;
+    public bool FixedPanel { get; set; } = true;
     public double DashboardWidth { get; set; } = 680;
     private bool? autoTiles;
     public bool AutoTiles
@@ -67,11 +68,13 @@ internal sealed class Preferences
     }
     public bool AutoNavigation { get; set; } = true;
     public double DashboardHeight { get; set; } = 480;
+    public bool WhiteTheme { get; set; }
     public GlassColor GlassColor { get; set; }
-    public double GlassEdge { get; set; } = 1;
-    public string Accent { get; set; } = "#0A84FF";
+    public double GlassEdge { get; set; } = .32;
+    public string Accent { get; set; } = "#6875FF";
+    public bool ReducedMotion { get; set; }
     public double Motion { get; set; } = 1;
-    public TransitionStyle Transition { get; set; }
+    public TransitionStyle Transition { get; set; } = TransitionStyle.Spring;
     public double OpenDuration { get; set; } = 360;
     public double CloseDuration { get; set; } = 270;
     public double HoverDelay { get; set; } = 240;
@@ -95,16 +98,17 @@ internal sealed class Preferences
     public string Monitor { get; set; } = "";
     public Dictionary<string, string> Shortcuts { get; set; } = [];
     public string Hotkey { get; set; } = "Alt+Space";
-    public bool Acrylic { get; set; } = true;
+    public bool Acrylic { get; set; } = false;
     public bool DoNotDisturb { get; set; }
     public bool GameMode { get; set; } = true;
     public bool AutoStart { get; set; }
     public bool Hardware { get; set; }
+    public bool WakeOnEvents { get; set; } = true;
     public bool TimerSound { get; set; } = true;
     public WeatherPlace WeatherPlace { get; set; } = WeatherPlace.Default;
     public List<string> Order { get; set; } = [.. Labels.Widgets];
     public HashSet<string> OppositeColumn { get; set; } = [];
-    public Page ClickPage { get; set; } = Page.Dashboard;
+    public Page ClickPage { get; set; } = Page.Home;
     internal (Page Page, string Label) ClickTarget =>
         Labels.ClickDestinations.FirstOrDefault(item => item.Page == ClickPage, Labels.ClickDestinations[0]);
     public bool ShowCapsuleFiles { get; set; } = true;
@@ -112,6 +116,11 @@ internal sealed class Preferences
     internal IEnumerable<CapsuleItem> SelectedCapsuleItems => CapsuleButtons.Distinct()
         .Select(id => CapsuleItem.Options.FirstOrDefault(item => item.Id == id)).OfType<CapsuleItem>();
     public HashSet<QuickAction> PinnedActions { get; set; } = [];
+    public List<Page> BarOrder { get; set; } = [];
+    public bool ClassicHome { get; set; }
+    public bool ShowDock { get; set; } = true;
+    public bool ShowGraph { get; set; } = true;
+    public bool ShowLevel { get; set; } = true;
     public HashSet<Page> HiddenButtons { get; set; } = [];
     public HashSet<string> Hidden { get; set; } = [];
     public HashSet<string> SilentEvents { get; set; } = [];

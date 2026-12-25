@@ -69,7 +69,7 @@ internal sealed partial class IslandWindow
             AutomationProperties.SetHelpText(button, (string)button.ToolTip);
             caption.Text = state;
             SetMicMark(mark, slash, muted == true, animate);
-            icon.Foreground = muted.HasValue ? Ui.Ink : Ui.Muted;
+            icon.Foreground = muted == true ? Brushes.White : muted.HasValue ? Ui.Ink : Ui.Muted;
             if (muted == true) button.Background = Ui.Solid(245, 188, 46, 63);
             else button.ClearValue(Control.BackgroundProperty);
         }

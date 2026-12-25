@@ -40,7 +40,8 @@ public partial class App : Application
             CreateTray();
             island.Start();
             if (e.Args.Contains("--settings")) island.OpenSettings();
-            else if (e.Args.Contains("--show") || e.Args.Contains("--dashboard")) island.Open();
+            else if (e.Args.Contains("--dashboard")) island.Open(Page.Dashboard);
+            else if (e.Args.Contains("--show")) island.Open();
         }
         catch (Exception ex)
         {
@@ -54,15 +55,27 @@ public partial class App : Application
     private void CreateTray()
     {
         if (island == null) return;
-        var menu = new Wf.ContextMenuStrip();
-        menu.Items.Add("Открыть большую панель", null, (_, _) => island.Open());
+        var menu = new Wf.ContextMenuStrip
+        {
+            ShowImageMargin = false, Renderer = new TrayTheme(),
+            BackColor = TrayTheme.ColorFor("PopupFill"), ForeColor = TrayTheme.ColorFor("Ink")
+        };
+        menu.Items.Add("Домой", null, (_, _) => island.Open(Page.Home));
+        menu.Items.Add("Открыть большую панель", null, (_, _) => island.Open(Page.Dashboard));
         menu.Items.Add("Избранное", null, (_, _) => island.Open(Page.Favorites));
         menu.Items.Add("Снимок области", null, (_, _) => island.Screenshot());
         menu.Items.Add("Таймер сна", null, (_, _) => island.Open(Page.Sleep));
         menu.Items.Add("Нагрузка ПК", null, (_, _) => island.Open(Page.Performance));
         menu.Items.Add("Настройки", null, (_, _) => island.OpenSettings());
-        menu.Items.Add("Не беспокоить", null, (_, _) => island.ToggleDoNotDisturb());
+        var quiet = menu.Items.Add("Не беспокоить", null, (_, _) => island.ToggleDoNotDisturb());
+        menu.Opening += (_, _) =>
+        {
+            quiet.Text = island.QuietMode ? "Включить уведомления" : "Не беспокоить";
+            menu.BackColor = TrayTheme.ColorFor("PopupFill");
+            menu.ForeColor = TrayTheme.ColorFor("Ink");
+        };
         menu.Items.Add("Выход", null, (_, _) => Shutdown());
+        foreach (Wf.ToolStripItem item in menu.Items) item.Padding = new Wf.Padding(12,7,12,7);
         tray = new Wf.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application, Text = Native.Title, ContextMenuStrip = menu, Visible = true };
         tray.MouseClick += (_, e) => { if (e.Button == Wf.MouseButtons.Left) island.Open(); };
     }

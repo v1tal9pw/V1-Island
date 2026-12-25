@@ -8,7 +8,7 @@ internal sealed partial class SettingsWindow : Window
     private readonly Preferences prefs;
     private readonly Extras extras;
     private readonly Action apply;
-    private readonly TextBlock heading = Ui.Text("", 27, true);
+    private readonly TextBlock heading = Ui.Text("", 22, true);
     private readonly ScrollViewer scroller = Ui.Scroll(new Border());
     private readonly AppearancePreview preview;
     private readonly IslandWindow island;
@@ -19,6 +19,8 @@ internal sealed partial class SettingsWindow : Window
         "Мониторы", "Производительность", "О приложении"];
 
     // Keep ID 3 for existing settings.3 shortcuts, but omit it from both navigation menus.
+    private static readonly string[] SectionGlyphs = [Glyph.Settings, "\uE790", "\uE916", "\uE7F4", Glyph.Grid,
+        Glyph.Volume, Glyph.Keyboard, Glyph.Monitor, "\uE9D9", "\uE946"];
     private static readonly int[] VisibleSections = [0, 1, 2, 4, 5, 6, 7, 8, 9];
 
     internal SettingsWindow(Preferences prefs, Extras extras, Action apply, IslandWindow island)
@@ -38,8 +40,8 @@ internal sealed partial class SettingsWindow : Window
         MaxHeight = Math.Max(315, SystemParameters.WorkArea.Height);
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = Ui.Solid(255, 17, 22, 30);
-        Foreground = Ui.Ink;
+        SetResourceReference(BackgroundProperty,"WindowFill");
+        SetResourceReference(ForegroundProperty,"Ink");
         SourceInitialized += (_, _) => Native.Acrylic(new WindowInteropHelper(this).Handle, false);
         pending.Tick += (_, _) => { pending.Stop(); apply(); };
         Closed += (_, _) => { if (pending.IsEnabled) { pending.Stop(); apply(); } };
@@ -49,15 +51,17 @@ internal sealed partial class SettingsWindow : Window
             if (sectionIndex != 6 && IslandWindow.ShortcutTarget(e, SettingsScope) is { } id)
                 EditShortcut(id);
         };
-        var brand = Ui.Text("V1 Island", 21, true).WithMargin(new Thickness(6, 0, 0, 18));
+        var brand = Ui.Text("V1 Island", 18, true).WithMargin(new Thickness(6, 0, 0, 18));
         DockPanel.SetDock(brand, Dock.Top);
         var sidebar = new DockPanel { Children = { brand, Ui.Scroll(menu) } };
         var nav = new Border
         {
-            Background = Ui.Solid(255, 21, 28, 39), BorderBrush = Ui.Line, BorderThickness = new Thickness(0, 0, 1, 0),
+            BorderThickness = new Thickness(0, 0, 1, 0),
             Padding = new Thickness(15, 20, 13, 12),
             Child = sidebar
         };
+        nav.SetResourceReference(Border.BackgroundProperty,"CardFill");
+        nav.SetResourceReference(Border.BorderBrushProperty,"Line");
         var main = new DockPanel { Margin = new Thickness(24, 21, 22, 15) };
         heading.Margin = new Thickness(0, 0, 0, 15);
         DockPanel.SetDock(heading, Dock.Top);
@@ -105,7 +109,7 @@ internal sealed partial class SettingsWindow : Window
         double offset = number == 4 && heading.Text == Sections[4] ? scroller.VerticalOffset : 0;
         preview.ShowSection(appearance: number == 1, showWidgets: number == 4);
         heading.Text = Sections[number];
-        compactMenu.Content = heading.Text + "  ▾";
+        compactMenu.Content = heading.Text;
         AutomationProperties.SetName(compactMenu, heading.Text);
         foreach (MenuItem item in compactMenu.ContextMenu!.Items) item.IsChecked = Equals(item.Header, heading.Text);
         menu.Children.Clear();
@@ -117,7 +121,16 @@ internal sealed partial class SettingsWindow : Window
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = HorizontalAlignment.Left;
             button.MinHeight = 34;
-            if (i == number) Ui.Primary(button);
+            button.Background = button.BorderBrush = Brushes.Transparent;
+            var icon = Ui.Icon(SectionGlyphs[i], 15, Ui.Muted);
+            var title = Ui.Text(Sections[i], 12, i == number);
+            if (i == number)
+            {
+                button.SetResourceReference(BackgroundProperty, "AccentFill");
+                icon.SetResourceReference(TextBlock.ForegroundProperty,"AccentInk");
+            }
+            button.Content = new StackPanel { Orientation = Orientation.Horizontal,
+                Children = { icon, title.WithMargin(new Thickness(10,0,0,0)) } };
             menu.Children.Add(button);
         }
 
@@ -161,90 +174,56 @@ internal sealed partial class SettingsWindow : Window
             status);
     }
 
-    private sealed class PaletteOwner(nint handle) : Wf.IWin32Window
-    {
-        public nint Handle => handle;
-    }
     private UIElement Appearance()
     {
+        Button Option(string title, bool white)
+        {
+            var button = Ui.Button(title, () =>
+            {
+                if (prefs.WhiteTheme == white) return;
+                prefs.WhiteTheme = white;
+                apply();
+                Native.Acrylic(new WindowInteropHelper(this).Handle, false);
+                ShowSection(1);
+            });
+            bool selected = prefs.WhiteTheme == white;
+            var swatch = new Border { Width = 17, Height = 17, CornerRadius = new CornerRadius(9),
+                Background = white ? Brushes.White : Brushes.Black, BorderBrush = Ui.Muted, BorderThickness = new Thickness(1),
+                Child = selected ? Ui.Icon("\uE73E",10,white ? Brushes.Black : Brushes.White) : null };
+            button.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = {
+                swatch, Ui.Text(title,13,selected).WithMargin(new Thickness(8,0,0,0)) } };
+            button.Height = 36;
+            button.Margin = new Thickness(3);
+            if (selected) button.BorderBrush = Ui.Ink;
+            return button;
+        }
+        var themes = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2,
+            Children = { Option("Чёрная",false), Option("Белая",true) }, Margin = new Thickness(-3,0,-3,8) };
         if (preview.Tab is AppearanceTab.Track or AppearanceTab.Notices)
-            return NotificationSettings(preview.Tab == AppearanceTab.Track);
-        var tintNames = new[] { "Графит", "Океан", "Аметист", "Янтарь", "Изумруд", "Роза", "Лёд", "Медь" };
-        var tintPicker = Ui.Menu("Стекло · " + tintNames[(int)prefs.GlassColor], tintNames.Select((name, index) =>
-            (name, (Action)(() => { prefs.GlassColor = (GlassColor)index; preview.Refresh(); apply(); }))), "Стекло · ");
-        var custom = new TextBox { Text = prefs.Accent, MaxLength = 7, Width = 108, ToolTip = "Цвет акцента в формате #RRGGBB" };
-        AutomationProperties.SetName(custom, "Цвет акцента #RRGGBB");
-        void SetColor()
-        {
-            string value = custom.Text.Trim();
-            if (value.Length != 7 || value[0] != '#' || !value[1..].All(Uri.IsHexDigit))
-            {
-                Report("Введите цвет в формате #RRGGBB.");
-                return;
-            }
-            prefs.Accent = value.ToUpperInvariant();
-            custom.Text = prefs.Accent;
-            preview.Refresh();
-            apply();
-            Report("Цвет акцента сохранён.");
-        }
-        string CurrentHex()
-        {
-            string hex = custom.Text.Trim();
-            return hex.Length == 7 && hex[0] == '#' && hex[1..].All(Uri.IsHexDigit) ? hex : prefs.Accent;
-        }
-        var swatch = new Border
-        {
-            Width = 25, Height = 25, CornerRadius = new CornerRadius(7),
-            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(prefs.Accent))
-        };
-        var palette = Ui.Button("Палитра…", () =>
-        {
-            using var dialog = new Wf.ColorDialog
-            {
-                FullOpen = true, AnyColor = true,
-                Color = System.Drawing.ColorTranslator.FromHtml(CurrentHex())
-            };
-            if (dialog.ShowDialog(new PaletteOwner(new WindowInteropHelper(this).Handle)) != Wf.DialogResult.OK) return;
-            var color = dialog.Color;
-            custom.Text = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
-            SetColor();
-        });
-        custom.TextChanged += (_, _) =>
-        {
-            string hex = CurrentHex();
-            swatch.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-            preview.SampleAccent(hex);
-        };
-        custom.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; SetColor(); } };
-        var colors = Ui.Row(
-            ColorButton("Синий", "#0A84FF", custom), ColorButton("Мятный", "#16B692", custom),
-            ColorButton("Коралловый", "#C75B62", custom), ColorButton("Фиолетовый", "#836DE5", custom));
+            return Ui.Stack(themes,NotificationSettings(preview.Tab == AppearanceTab.Track));
         var geometry = preview.Tab == AppearanceTab.Capsule ? Ui.Stack(
             Range("Масштаб капсулы", 65, 135, prefs.ScaleFor(IslandState.Compact) * 100, v => prefs.CapsuleZoom = v / 100, "%"),
             Range("Размер капсулы", 80, 130, prefs.CapsuleScale * 100, v => prefs.CapsuleScale = v / 100, "%"),
             Range("Скругление капсулы", 6, 32, prefs.CapsuleRadius, v => prefs.CapsuleRadius = v, " DIP")) : Ui.Stack(
+            Toggle("Общая высота по самому высокому разделу", prefs.FixedPanel, v =>
+            {
+                prefs.FixedPanel = v;
+                ShowSection(1);
+            }),
             Range("Масштаб панели", 65, 135, prefs.ScaleFor(IslandState.Dashboard) * 100, v => prefs.PanelZoom = v / 100, "%"),
             Range("Скругление панели", 0, 48, prefs.Radius, v => prefs.Radius = v, " DIP"),
-            Range("Ширина большой панели", 600, 920, prefs.DashboardWidth, v => prefs.DashboardWidth = v, " DIP"),
-            Range(prefs.AutoTiles ? "Макс. высота большой панели" : "Высота большой панели", 360, 720, prefs.DashboardHeight, v => prefs.DashboardHeight = v, " DIP"));
+            Range(prefs.FixedPanel ? "Ширина всех разделов" : "Ширина большой панели", 600, 920, prefs.DashboardWidth, v => prefs.DashboardWidth = v, " DIP"),
+            prefs.FixedPanel ? Paragraph("Высота рассчитывается при открытии. При смене раздела кнопки остаются на месте.")
+                : Range(prefs.AutoTiles ? "Макс. высота большой панели" : "Высота большой панели", 360, 720, prefs.DashboardHeight, v => prefs.DashboardHeight = v, " DIP"));
         var layout = Ui.Stack(Ui.Card(geometry));
         if (preview.Tab == AppearanceTab.Capsule) layout.Children.Add(CapsuleButtons());
-        return Ui.Stack(layout,
+        return Ui.Stack(themes,layout,
             Ui.Text("Общие для капсулы и панели", 14, true),
-            Ui.Card(Ui.Stack(tintPicker,
+            Ui.Card(Ui.Stack(
             Range("Насыщенность тонировки", 40, 100, prefs.Tint * 100, v => prefs.Tint = v / 100, "%"),
             Range("Яркость контура", 0, 160, prefs.GlassEdge * 100, v => prefs.GlassEdge = v / 100, "%"),
             Toggle("Полупрозрачное стекло", prefs.Acrylic, v => prefs.Acrylic = v))),
-            Ui.Card(Ui.Stack(Ui.Text("Акцент", 14, true), colors,
-                Ui.Row(swatch, palette, custom, Ui.Button("Применить цвет", SetColor)), status)));
-    }
-
-    private Button ColorButton(string label, string hex, TextBox field)
-    {
-        var button = Ui.Button(label, () => { prefs.Accent = hex; field.Text = hex; preview.Refresh(); apply(); Report(""); });
-        button.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-        return button;
+            status);
     }
 
     private UIElement Animation()
@@ -253,6 +232,7 @@ internal sealed partial class SettingsWindow : Window
         var style = Ui.Menu("Кривая · " + names[(int)prefs.Transition], names.Select((name, index) =>
             (name, (Action)(() => { prefs.Transition = (TransitionStyle)index; apply(); }))), "Кривая · ");
         return Ui.Stack(Ui.Card(Ui.Stack(style,
+            Toggle("Уменьшить движение",prefs.ReducedMotion,v=>prefs.ReducedMotion=v),
             Range("Общая длительность", 0, 180, prefs.Motion * 100, v => prefs.Motion = v / 100, "%"),
             Range("Раскрытие", 100, 650, prefs.OpenDuration, v => prefs.OpenDuration = v, " мс"),
             Range("Сворачивание", 100, 650, prefs.CloseDuration, v => prefs.CloseDuration = v, " мс"))),
@@ -301,6 +281,7 @@ internal sealed partial class SettingsWindow : Window
             ShowSection(1);
         }));
         var events = Ui.Stack(Ui.Text(track ? "Музыкальные события" : "События", 14, true));
+        if (!track) events.Children.Add(Toggle("Показывать системные события на скрытом острове",prefs.WakeOnEvents,v=>prefs.WakeOnEvents=v));
         foreach (var category in Labels.Events.Where(name => (name == "Музыка") == track))
             events.Children.Add(Toggle(category, !prefs.SilentEvents.Contains(category), enabled =>
             {
@@ -314,7 +295,7 @@ internal sealed partial class SettingsWindow : Window
     {
         prefs.Order = prefs.Order.Concat(Labels.Widgets).Distinct().Where(Labels.Widgets.Contains).ToList();
         var buttons = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-        foreach (var (destination, label) in Labels.Navigation)
+        foreach (var (destination, label, _) in IslandWindow.SortedTabs(prefs).Where(t => t.Page != Page.Dashboard))
         {
             var toggle = Toggle(label, !prefs.HiddenButtons.Contains(destination), enabled =>
             {
@@ -322,7 +303,14 @@ internal sealed partial class SettingsWindow : Window
                 else prefs.HiddenButtons.Add(destination);
             });
             toggle.Margin = new Thickness(0, 3, 10, 3);
-            buttons.Children.Add(toggle);
+            var first = Ui.Button("В начало", () =>
+            {
+                prefs.BarOrder.Remove(destination);
+                prefs.BarOrder.Insert(0, destination);
+                apply();
+                ShowSection(4);
+            }, "\uE74A");
+            buttons.Children.Add(Ui.Split(toggle, first));
         }
         var actions = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
         foreach (var (action, label) in Labels.QuickActions)
@@ -341,16 +329,21 @@ internal sealed partial class SettingsWindow : Window
             island.EditTiles();
         });
         Ui.Primary(edit);
-        var container = Ui.Stack(Ui.Card(Ui.Stack(
+        var container = Ui.Stack(Ui.Card(Ui.Stack(Ui.Text("Домой",15,true),
+            Toggle("Прежний экран с часами и быстрой заметкой",prefs.ClassicHome,v=>prefs.ClassicHome=v),
+            Toggle("График нагрузки", prefs.ShowGraph, v => prefs.ShowGraph = v),
+            Toggle("Регулятор громкости", prefs.ShowLevel, v => prefs.ShowLevel = v),
+            Toggle("Панель избранного", prefs.ShowDock, v => prefs.ShowDock = v))),
+            Ui.Card(Ui.Stack(
             Ui.Text("Автосортировка", 15, true),
             Toggle("Виджеты большой панели", prefs.AutoTiles, value => prefs.AutoTiles = value),
-            Paragraph("Плитки выравниваются попарно. Высота панели подстраивается под содержимое до заданного максимума."),
-            Toggle("Кнопки верхней панели", prefs.AutoNavigation, value => prefs.AutoNavigation = value),
+            Paragraph("Плитки выравниваются попарно. Общий размер разделов задаётся во вкладке «Внешний вид → Панель»."),
+            Toggle("Плавающая навигация", prefs.AutoNavigation, value => prefs.AutoNavigation = value),
             Paragraph("Кнопки занимают всю ширину строки. Ручное перемещение плиток отключает автосортировку большой панели."))),
-            edit.WithMargin(new Thickness(0, 0, 0, 10)), Ui.Card(Ui.Stack(Ui.Text("Кнопки верхней панели", 15, true),
-            Paragraph("Повторное нажатие на выбранную кнопку возвращает к виджетам."), buttons)),
-            Ui.Card(Ui.Stack(Ui.Text("Быстрые действия вверху", 15, true),
-                Paragraph("Отмеченные кнопки появятся в верхнем меню, даже если скрыть виджет «Быстрые действия»."), actions)),
+            edit.WithMargin(new Thickness(0, 0, 0, 10)), Ui.Card(Ui.Stack(Ui.Text("Плавающая навигация", 15, true),
+            Paragraph("Стрелка переносит вкладку в начало. Повторный клик открывает виджеты."), buttons)),
+            Ui.Card(Ui.Stack(Ui.Text("Закреплённые действия", 15, true),
+                Paragraph("Отмеченные кнопки появятся в навигации, даже если скрыть виджет «Быстрые действия»."), actions)),
             Ui.Text("Виджеты большой панели", 15, true).WithMargin(new Thickness(2, 8, 0, 9)));
         for (int i = 0; i < prefs.Order.Count; ++i)
         {
@@ -475,7 +468,7 @@ internal sealed partial class SettingsWindow : Window
         support.HorizontalAlignment = HorizontalAlignment.Left;
         Ui.Primary(support);
         return Ui.Stack(
-            Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.0.36", 18, true),
+            Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.1.5", 18, true),
                 Paragraph("Динамический остров для Windows 11. Музыка, время, заметки и управление звуком."),
                 Paragraph("Escape сворачивает остров. Колесо над капсулой регулирует звук."))),
             Ui.Card(Ui.Stack(Ui.Text("Поддержать проект", 15, true),

@@ -1,4 +1,4 @@
-﻿using System.Net.NetworkInformation;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Windows.Shapes;
 
@@ -50,9 +50,9 @@ internal sealed partial class IslandWindow
             };
         }
         var cpu = Chart(0, "Процессор", Ui.Accent, true);
-        var ram = Chart(1, "Память", Ui.Solid(255, 195, 160, 255), true);
-        var down = Chart(2, "Получение", Ui.Solid(255, 70, 220, 179), false);
-        var up = Chart(3, "Отправка", Ui.Solid(255, 255, 184, 108), false);
+        var ram = Chart(1, "Память", Ui.Ink, true);
+        var down = Chart(2, "Получение", Ui.Ink, false);
+        var up = Chart(3, "Отправка", Ui.Ink, false);
         var view = Ui.Stack(Ui.Split(Ui.Text("Нагрузка ПК", 16, true), Ui.Text("Последние 60 секунд", 12, quiet: true)), grid);
         if (prefs.Hardware) view.Children.Add(HardwareView());
         long timestamp = 0, received = 0, sent = 0;

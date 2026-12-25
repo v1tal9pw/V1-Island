@@ -72,7 +72,7 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern nint FindWindow(string? className, string title);
     [DllImport("user32.dll")] internal static extern bool PostMessage(nint hwnd, int msg, nint wParam, nint lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, StringBuilder name, int maximum);
-    [DllImport("user32.dll")] private static extern nint MonitorFromPoint(Point point, int flags);
+    [DllImport("user32.dll")] internal static extern nint MonitorFromPoint(Point point, int flags);
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint RegisterDeviceNotification(nint hwnd, in DeviceFilter filter, int flags);
     [DllImport("user32.dll")] internal static extern bool UnregisterDeviceNotification(nint handle);
@@ -93,7 +93,7 @@ internal static class Native
     {
         var margins = new Margins { Left = enabled ? -1 : 0 };
         DwmExtendFrameIntoClientArea(hwnd, margins);
-        DwmSetWindowAttribute(hwnd, 20, 1, 4);
+        DwmSetWindowAttribute(hwnd, 20, Ui.WhiteTheme ? 0 : 1, 4);
         DwmSetWindowAttribute(hwnd, 33, 1, 4);
         return DwmSetWindowAttribute(hwnd, 38, enabled ? 3 : 1, 4) == 0 && enabled;
     }

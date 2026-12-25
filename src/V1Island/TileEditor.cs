@@ -7,7 +7,7 @@ internal sealed partial class IslandWindow
     internal void EditTiles()
     {
         tileEditor = new TileEditor(this);
-        Open();
+        Open(Page.Dashboard);
     }
 
     private FrameworkElement TileEditorView(TileEditor editor)
@@ -124,7 +124,7 @@ internal sealed partial class IslandWindow
                     if (frame != null)
                     {
                         frame.SetResourceReference(Border.BorderBrushProperty, "Accent");
-                        frame.Background = Ui.Solid(56, 76, 158, 255);
+                        frame.Background = Ui.Paint("AccentFill");
                         frame.BorderThickness = new Thickness(3);
                     }
                 }
@@ -157,7 +157,7 @@ internal sealed partial class IslandWindow
                     ghost = new Border
                     {
                         Width = tile.ActualWidth * .65, Height = (tile.ActualHeight - 7) * .65,
-                        Background = Ui.Solid(246, 25, 34, 49), CornerRadius = new CornerRadius(11),
+                        Background = Ui.Paint("PopupFill"), CornerRadius = new CornerRadius(11),
                         BorderThickness = new Thickness(1), BorderBrush = Ui.Line,
                         Child = new Border { Background = new VisualBrush(widget) },
                         Opacity = .88

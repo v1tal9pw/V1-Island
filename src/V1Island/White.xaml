@@ -1,0 +1,20 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Ink" Color="#161618"/>
+    <SolidColorBrush x:Key="MutedInk" Color="#606066"/>
+    <SolidColorBrush x:Key="Accent" Color="#151517"/>
+    <SolidColorBrush x:Key="CardFill" Color="#F3F3F5"/>
+    <SolidColorBrush x:Key="Line" Color="#21000000"/>
+    <SolidColorBrush x:Key="PopupFill" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="HoverFill" Color="#10000000"/>
+    <SolidColorBrush x:Key="AccentInk" Color="#0A0A0B"/>
+    <SolidColorBrush x:Key="AccentFill" Color="#19000000"/>
+    <SolidColorBrush x:Key="Meter" Color="#222225"/>
+    <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ButtonFill" Color="#0F000000"/>
+    <SolidColorBrush x:Key="WindowFill" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="FieldFill" Color="#ECECEF"/>
+    <SolidColorBrush x:Key="TrackFill" Color="#D7D7DC"/>
+    <SolidColorBrush x:Key="TileFill" Color="#E6E6EB"/>
+    <SolidColorBrush x:Key="RailFill" Color="#FAFAFB"/>
+    <SolidColorBrush x:Key="ScrollThumb" Color="#98989F"/>
+</ResourceDictionary>

@@ -1,4 +1,4 @@
-﻿namespace V1Island;
+namespace V1Island;
 
 // Pair similarly sized cards so short widgets do not inherit the height of the player.
 internal sealed class AutoTiles : Panel
@@ -162,23 +162,62 @@ internal sealed class AutoNavigation : Panel
 
 internal sealed partial class IslandWindow
 {
+    private double? sharedHeight;
+    private bool measuringPages;
+
+    private double PreferredHeight(Page section) => section switch
+    {
+        Page.Home when !prefs.ClassicHome => prefs.ShowDock ? 260 : 204,
+        Page.Writer => 380,
+        Page.Player => 450,
+        Page.Control => 280,
+        Page.Actions => 410,
+        _ => 410
+    };
+
+    // Only measure content-driven pages. Scrollable lists, editors and external
+    // integrations contribute their viewport, without opening files, clipboard or OBS.
+    private double SharedPanelHeight(double width, double zoom)
+    {
+        double border = 2 / zoom;
+        double tallest = 0;
+        var original = page;
+        measuringPages = true;
+        try
+        {
+            foreach (var section in Enum.GetValues<Page>())
+            {
+                if (section is Page.Actions or Page.Audio or Page.Files or Page.Timer or Page.Writer or Page.Buffer or Page.Studio or Page.Receive
+                    || section == Page.Home && !prefs.ClassicHome)
+                {
+                    tallest = Math.Max(tallest, PreferredHeight(section));
+                    continue;
+                }
+                page = section;
+                ResetViewReferences();
+                var content = PanelView(0);
+                UpdateLiveValues();
+                WriteWeather();
+                content.Measure(new Size(width - border, double.PositiveInfinity));
+                tallest = Math.Max(tallest, Math.Ceiling(content.DesiredSize.Height + border));
+            }
+            var display = Display;
+            double room = (display.WorkingArea.Height / Native.ScreenScale(display) - 12) / zoom - 50;
+            return Math.Min(tallest, Math.Max(PreferredHeight(Page.Files), Math.Floor(room)));
+        }
+        finally
+        {
+            page = original;
+            measuringPages = false;
+            ResetViewReferences();
+        }
+    }
+
+    // Size once on entry. FitContent handles later changes within the same viewport.
     private double FitDashboard(UIElement content, double width, double zoom)
     {
         double border = 2 / zoom;
         content.Measure(new Size(width - border, prefs.DashboardHeight - border));
         return Math.Min(prefs.DashboardHeight, Math.Ceiling(content.DesiredSize.Height + border));
-    }
-
-    private void ResizeDashboard()
-    {
-        if (state != IslandState.Dashboard || !prefs.AutoTiles || tileEditor != null ||
-            layers.Children.OfType<Border>().LastOrDefault() is not { Child: { } content } view) return;
-        var zoom = ((ScaleTransform)view.RenderTransform).ScaleX;
-        double height = FitDashboard(content, prefs.DashboardWidth, zoom);
-        if (Math.Abs(view.Height + 2 / zoom - height) < .5) return;
-        view.Height = height - 2 / zoom;
-        var screen = Display;
-        motion.Move(hwnd, screen.Bounds, Native.ScreenScale(screen), prefs.Horizontal / 100, prefs.Flare,
-            prefs.DashboardWidth * zoom, height * zoom, prefs.Radius * zoom, 160 * MotionScale, prefs.Transition);
     }
 }

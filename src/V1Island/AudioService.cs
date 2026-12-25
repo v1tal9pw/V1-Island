@@ -167,6 +167,18 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         });
     }
 
+    internal Dictionary<uint,float> Peaks()
+    {
+        var levels = new Dictionary<uint,float>();
+        EachSession((session,_) =>
+        {
+            if (session.State != AudioSessionState.AudioSessionStateActive) return;
+            uint id = session.GetProcessID;
+            levels[id] = Math.Max(levels.GetValueOrDefault(id), session.AudioMeterInformation.MasterPeakValue);
+        });
+        return levels;
+    }
+
     internal AppSession[] Mixer()
     {
         var apps = new List<AppSession>();

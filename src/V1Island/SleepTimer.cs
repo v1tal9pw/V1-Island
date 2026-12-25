@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Windows.Media.Animation;
 
 namespace V1Island;
@@ -29,7 +29,7 @@ internal sealed partial class IslandWindow
             Children.Add(moon);
             Children.Add(clock);
             var line = new Border { Background = Ui.Accent, RenderTransform = remaining, CornerRadius = new CornerRadius(1) };
-            Children.Add(new Border { Height = 2, Background = Ui.Solid(42, 255, 255, 255),
+            Children.Add(new Border { Height = 2, Background = Ui.Paint("TrackFill"),
                 VerticalAlignment = VerticalAlignment.Bottom, Child = line, CornerRadius = new CornerRadius(1) });
         }
 

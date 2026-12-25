@@ -68,7 +68,28 @@ internal sealed partial class IslandWindow
             store.DeleteNote(note.Id);
             Open(Page.Notes);
         });
-        return Ui.Card(Ui.Stack(Ui.Row(previous, count, next, add), editor, Ui.Row(tag, delete)));
+        var pinned = store.Read<HashSet<long>>("note-pins") ?? [];
+        var pin = Ui.Button(pinned.Contains(note.Id) ? "Открепить" : "Закрепить", () =>
+        {
+            if (!pinned.Add(note.Id)) pinned.Remove(note.Id);
+            store.Write("note-pins",pinned);
+            Open(Page.Notes);
+        });
+        var search = new TextBox { MaxLength = 100 };
+        var results = Ui.Stack();
+        void Find()
+        {
+            results.Children.Clear();
+            foreach (var pair in notes.Select((n,i)=>(n,i)).Where(p=>search.Text.Length == 0 ? pinned.Contains(p.n.Id) :
+                p.n.Text.Contains(search.Text,StringComparison.CurrentCultureIgnoreCase)).OrderByDescending(p=>pinned.Contains(p.n.Id)).Take(3))
+            {
+                string line = pair.n.Text.ReplaceLineEndings(" ");
+                results.Children.Add(Ui.Button($"{pair.i+1}   {line[..Math.Min(56,line.Length)]}",()=>{ noteIndex=pair.i; Open(Page.Notes); }));
+            }
+        }
+        search.TextChanged += (_,_)=>Find();
+        Find();
+        return Ui.Card(Ui.Stack(Ui.Row(previous, count, next, add, pin), editor, Ui.Row(tag, delete), Ui.Hint(search,"Поиск · закреплённые заметки"),results));
     }
 
     private TextBox? noteEditor;
@@ -142,6 +163,7 @@ internal sealed partial class IslandWindow
     {
         weatherDisplay = Ui.Text("Получаю прогноз…", 12, quiet: true);
         weatherDisplay.TextWrapping = TextWrapping.Wrap;
+        if ((prefs.AutoTiles || prefs.FixedPanel) && tileEditor == null) ReserveLines(weatherDisplay, 3);
         weatherIcon = Ui.Icon(extras.Weather?.Icon ?? Glyph.Weather, 19, Ui.Accent);
         return Ui.Card(Ui.Stack(Ui.Split(Ui.Text(extras.Place.City, 14, true), weatherIcon),
             weatherDisplay));
@@ -203,10 +225,21 @@ internal sealed partial class IslandWindow
         return Ui.Card(shortcuts);
     }
 
+    private static void ReserveLines(TextBlock text, int lines)
+    {
+        text.LineHeight = 16;
+        text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        text.MinHeight = lines * text.LineHeight;
+    }
+
+    private string? latestHardware;
     private Border HardwareView()
     {
-        hardwareDisplay = Ui.Text("Получаю данные…", 12, quiet: true);
+        hardwareDisplay = Ui.Text(latestHardware ?? "Получаю данные…", 12, quiet: true);
         hardwareDisplay.TextWrapping = TextWrapping.Wrap;
+        // The first sample has no CPU or network delta. Leave room for both from the start.
+        if (tileEditor == null && (prefs.FixedPanel || page == Page.Dashboard && prefs.AutoTiles))
+            ReserveLines(hardwareDisplay, File.Exists(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe")) ? 5 : 3);
         return Ui.Card(Ui.Stack(Ui.Text("Мониторинг", 14, true), hardwareDisplay));
     }
 
@@ -226,7 +259,8 @@ internal sealed partial class IslandWindow
             {
                 nextTelemetry = TimeSpan.FromMilliseconds(Environment.TickCount64 + 4000);
                 string report = await extras.Hardware();
-                if (hardwareDisplay != null) hardwareDisplay.Text = report.Length == 0 ? "Датчики недоступны" : report;
+                latestHardware = report.Length == 0 ? "Датчики недоступны" : report;
+                if (hardwareDisplay != null) hardwareDisplay.Text = latestHardware;
             }
         }
         catch (System.Net.NetworkInformation.NetworkInformationException)

@@ -8,7 +8,7 @@ internal sealed partial class IslandWindow
 {
     private const int ShelfCapacity = 100;
     private const string FileGlyph = "\uE7C3";
-    private static readonly Brush DropRim = Ui.Solid(245, 133, 198, 255);
+    private static Brush DropRim => Ui.Accent;
     private string[] shelfFiles = [];
     private bool draggingShelfFiles;
     private Action? cancelShelfRename;
@@ -20,7 +20,7 @@ internal sealed partial class IslandWindow
             Ui.Text("Отпустите файлы здесь", 16, true).WithMargin(new Thickness(0, 7, 0, 0)));
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         hint.VerticalAlignment = VerticalAlignment.Center;
-        return new Border { Background = Ui.Solid(30, 95, 159, 255), BorderBrush = DropRim,
+        return new Border { Background = Ui.Paint("AccentFill"), BorderBrush = DropRim,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Margin = new Thickness(7), Child = hint };
     }
 

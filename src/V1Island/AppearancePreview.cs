@@ -11,13 +11,14 @@ internal sealed partial class IslandWindow
         (store, countdown, media, audio, system, extras, prefs) =
             (source.store, source.countdown, source.media, source.audio, source.system, source.extras, source.prefs);
         Title = "Предпросмотр V1 Island";
+        SetResourceReference(ForegroundProperty,"Ink");
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = ShowActivated = false;
         IsHitTestVisible = false;
-        Content = glass;
+        Content = new Grid { Children = { glass, rail } };
         glass.Child = layers;
         layers.SizeChanged += (_, _) => AlignViews();
         motion = new IslandMotion(this, glass, behind);
@@ -25,12 +26,15 @@ internal sealed partial class IslandWindow
         Native.MakeClickThrough(hwnd);
     }
 
+    private (double Width, double Limit, double Zoom)? previewLayout;
+    private double measuredHeight, sharedWidth, sharedZoom;
     private Track? previewTrack;
     private bool previewTimer;
+    internal double PreviewWidth { get; private set; }
     internal double PreviewHeight { get; private set; }
     internal IslandSurface PreviewSurface => glass;
 
-    internal void UpdatePreview(IslandWindow source, bool panel, bool rebuild, bool show, Brush accent, bool notifications, bool other)
+    internal void UpdatePreview(IslandWindow source, bool panel, bool rebuild, bool show, bool notifications, bool other)
     {
         var next = notifications ? IslandState.Notification : panel ? IslandState.Dashboard : IslandState.Compact;
         var screen = Display;
@@ -40,13 +44,25 @@ internal sealed partial class IslandWindow
         sleepStarted = source.sleepStarted;
         shutdownWhenDue = source.shutdownWhenDue;
         double width = panel ? prefs.DashboardWidth : CapsuleWidth;
-        double height = panel ? prefs.DashboardHeight : 42 * prefs.CapsuleScale;
+        double height = panel ? prefs.DashboardHeight : 38 * prefs.CapsuleScale;
         if (notifications) (width, height) = prefs.NoticeSize(!other);
-        double zoom = prefs.FitScale(screen, dpi, width, height, next, notifications ? prefs.NoticeMultiplier(!other) : 1);
+        if (panel && !notifications && prefs.FixedPanel)
+        {
+            if (rebuild || sharedHeight == null || sharedWidth != width || sharedZoom != prefs.ScaleFor(next))
+            {
+                sharedWidth = width;
+                sharedZoom = prefs.ScaleFor(next);
+                sharedHeight = SharedPanelHeight(width, sharedZoom);
+                rebuild = true;
+            }
+            height = sharedHeight.Value;
+        }
+        else sharedHeight = null;
+        double zoom = prefs.FitScale(screen, dpi, width, height + (panel && !notifications ? 50 : 0), next, notifications ? prefs.NoticeMultiplier(!other) : 1);
         double radius = notifications ? prefs.NotificationRadius(!other) : panel ? prefs.Radius : prefs.CapsuleRadius;
         opened = panel;
         page = Page.Dashboard;
-        if (!ReferenceEquals(glass.Resources["Accent"], accent)) glass.Resources["Accent"] = accent;
+
         if (rebuild || state != next || previewTrack != media.Current || previewTimer != (countdown.State != null)
             || shelfFiles != source.shelfFiles)
         {
@@ -69,13 +85,27 @@ internal sealed partial class IslandWindow
             layers.Children.Add(new Border { Child = content });
         }
         var view = (Border)layers.Children[0];
-        if (panel && prefs.AutoTiles)
+        if (panel && prefs.AutoTiles && !prefs.FixedPanel)
         {
             UpdateLiveValues();
             WriteWeather();
-            height = FitDashboard(view.Child, width, zoom);
+            var layout = (width, prefs.DashboardHeight, zoom);
+            if (rebuild || previewLayout != layout)
+            {
+                measuredHeight = FitDashboard(view.Child, width, zoom);
+                previewLayout = layout;
+            }
+            height = measuredHeight;
         }
-        PreviewHeight = height * zoom;
+        else previewLayout = null;
+        if (panel && !notifications)
+        {
+            if (rebuild || rail.Visibility != Visibility.Visible || railZoom != zoom || railWidth != width * .92 * zoom)
+                ShowRail(width, zoom, false);
+        }
+        else HideRail();
+        PreviewWidth = width * zoom;
+        PreviewHeight = (height + (panel && !notifications ? 50 : 0)) * zoom;
         view.Width = Math.Max(0, width - 2 / zoom);
         view.Height = Math.Max(0, height - 2 / zoom);
         view.RenderTransform = new ScaleTransform(zoom, zoom);
@@ -103,8 +133,8 @@ internal sealed class AppearancePreview : DockPanel
     private readonly Border mirror = new() { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top };
     private readonly TextBlock dimensions = Ui.Text("", 11, quiet: true);
     private readonly Button[] tabs;
-    private readonly Brush inactive = Ui.Solid(26, 181, 205, 255);
-    private SolidColorBrush accent = new();
+
+
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     internal AppearanceTab Tab { get; set; }
     internal event Action<AppearanceTab>? TabChanged;
@@ -134,16 +164,15 @@ internal sealed class AppearancePreview : DockPanel
         SetDock(header, Dock.Top);
         Children.Add(header);
         var sky = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, .6) };
-        sky.GradientStops.Add(new GradientStop(Color.FromRgb(32, 57, 91), 0));
-        sky.GradientStops.Add(new GradientStop(Color.FromRgb(75, 135, 168), .36));
-        sky.GradientStops.Add(new GradientStop(Color.FromRgb(109, 87, 155), .68));
-        sky.GradientStops.Add(new GradientStop(Color.FromRgb(40, 35, 75), 1));
+        sky.GradientStops.Add(new GradientStop(Color.FromRgb(56,56,60), 0));
+        sky.GradientStops.Add(new GradientStop(Color.FromRgb(140,140,146), .36));
+        sky.GradientStops.Add(new GradientStop(Color.FromRgb(104,104,108), .68));
+        sky.GradientStops.Add(new GradientStop(Color.FromRgb(65,65,68), 1));
         sample = new Border { Background = sky, CornerRadius = new CornerRadius(10), Child = stage };
         Children.Add(sample);
         stage.Height = 125;
         stage.Children.Add(mirror);
         stage.SizeChanged += (_, _) => Resize();
-        SampleAccent(prefs.Accent);
         timer.Tick += (_, _) => Update(false);
         IsVisibleChanged += (_, _) => Update(true);
         settings.Activated += (_, _) => Update(true);
@@ -162,15 +191,6 @@ internal sealed class AppearancePreview : DockPanel
     private void SourceVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args) => Update(true);
 
     internal void FitWindow(double height) => stage.Height = Math.Clamp((height - 300) * .55, 62, 180);
-    internal void SampleAccent(string hex)
-    {
-        var color = (Color)ColorConverter.ConvertFromString(hex);
-        if (accent.Color == color) return;
-        // WPF may freeze the brush once it is shared by preview resources.
-        accent = new SolidColorBrush(color);
-        if (desktop != null) Update(false);
-    }
-
     internal void ShowSection(bool appearance, bool showWidgets)
     {
         widgets = showWidgets;
@@ -195,8 +215,12 @@ internal sealed class AppearancePreview : DockPanel
             desktop = new IslandWindow(source, new WindowInteropHelper(settings).Handle);
             mirror.Background = new VisualBrush(desktop.PreviewSurface) { Stretch = Stretch.Uniform };
         }
-        for (int i = 0; i < tabs.Length; i++) tabs[i].Background = (int)Tab == i ? accent : inactive;
-        desktop.UpdatePreview(source, PanelSelected || widgets, rebuild, !source.IsVisible, accent,
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            tabs[i].Background = (int)Tab == i ? Ui.Accent : Ui.Paint("ButtonFill");
+            tabs[i].Foreground = (int)Tab == i ? Ui.Paint("OnAccent") : Ui.Ink;
+        }
+        desktop.UpdatePreview(source, PanelSelected || widgets, rebuild, !source.IsVisible,
             !widgets && Notifications, Other);
         Resize();
     }
@@ -209,13 +233,14 @@ internal sealed class AppearancePreview : DockPanel
         if (notifications && (stage.ActualWidth <= 0 || stage.ActualHeight <= 0)) return;
         var screen = prefs.Display();
         double width = panel ? prefs.DashboardWidth : source.CapsuleWidth;
-        double height = panel ? prefs.DashboardHeight : 42 * prefs.CapsuleScale;
+        double height = panel ? prefs.DashboardHeight : 38 * prefs.CapsuleScale;
         if (notifications) (width, height) = prefs.NoticeSize(!other);
-        double zoom = prefs.FitScale(screen, Native.ScreenScale(screen), width, height,
+        double zoom = prefs.FitScale(screen, Native.ScreenScale(screen), width, height + (panel && !notifications ? 50 : 0),
             notifications ? IslandState.Notification : panel ? IslandState.Dashboard : IslandState.Compact,
             notifications ? prefs.NoticeMultiplier(!other) : 1);
         double shownHeight = panel && !notifications && desktop != null ? desktop.PreviewHeight : height * zoom;
-        dimensions.Text = $"{width * zoom:0} × {shownHeight:0} DIP";
+        double shownWidth = panel && !notifications && desktop != null ? desktop.PreviewWidth : width * zoom;
+        dimensions.Text = $"{shownWidth:0} × {shownHeight:0} DIP";
         if (!notifications) return;
         double w = width * zoom + 2 * prefs.Flare, h = height * zoom;
         double fit = Math.Min((stage.ActualWidth - 12) / w, (stage.ActualHeight - 6) / h);

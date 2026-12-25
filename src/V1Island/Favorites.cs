@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Microsoft.Win32;
 
 namespace V1Island;
@@ -26,7 +26,7 @@ internal sealed partial class IslandWindow
     private void SaveFavorites(List<Favorite> items)
     {
         store.Write("favorites", items);
-        if (opened && page == Page.Favorites) Render(animate: false);
+        if (opened && page is Page.Favorites or Page.Home) Render(animate: false);
     }
 
     private void AddFavorite(string target, bool website = false)

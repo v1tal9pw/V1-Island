@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using System.Windows.Media.Imaging;
@@ -24,16 +24,27 @@ internal sealed partial class IslandWindow
         var refresh = Ui.Button("Обновить", () => Open(Page.Buffer));
         var heading = Ui.Split(caption, Ui.Row(pager, refresh));
         var list = Ui.Stack();
-        var view = Ui.Stack(heading.WithMargin(new Thickness(0, 0, 0, 5)), list);
+        var search = new TextBox { MaxLength = 100 };
+        var filter = Ui.Hint(search,"Поиск в буфере");
+        var clear = Ui.Button("Очистить журнал",() =>
+        {
+            if (MessageBox.Show(this,"Очистить историю буфера обмена Windows?",Native.Title,MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            try { if (WinClip.ClearHistory()) Open(Page.Buffer); else Feedback("Очистка недоступна"); }
+            catch { Feedback("Очистка недоступна"); }
+        });
+        var view = Ui.Stack(heading.WithMargin(new Thickness(0, 0, 0, 5)), Ui.InputRow(filter,clear), list);
+
         host.Child = view;
         var status = Ui.Text("Загрузка…", 13, quiet: true);
         list.Children.Add(status);
+        search.TextChanged += (_,_) => ShowPage(0);
         back.Click += (_, _) => ShowPage(pageIndex - 1);
         next.Click += (_, _) => ShowPage(pageIndex + 1);
 
         void ShowPage(int index)
         {
-            int pages = Math.Max(1, (rows.Count + 2) / 3);
+            var found = rows.Where(r => (r.Tag as string ?? "Изображение").Contains(search.Text,StringComparison.CurrentCultureIgnoreCase)).ToList();
+            int pages = Math.Max(1, (found.Count + 2) / 3);
             pageIndex = Math.Clamp(index, 0, pages - 1);
             back.IsEnabled = pageIndex > 0;
             next.IsEnabled = pageIndex + 1 < pages;
@@ -41,7 +52,8 @@ internal sealed partial class IslandWindow
             pager.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
             list.Children.Clear();
             if (rows.Count == 0) list.Children.Add(status);
-            foreach (var row in rows.Skip(pageIndex * 3).Take(3)) list.Children.Add(row);
+            if (found.Count == 0 && rows.Count > 0) list.Children.Add(Ui.Text("Ничего не найдено"));
+            foreach (var row in found.Skip(pageIndex * 3).Take(3)) list.Children.Add(row);
         }
 
         void Preview(string title, Image image)
@@ -61,6 +73,7 @@ internal sealed partial class IslandWindow
             var values = new HashSet<string>();
             async Task Add(DataPackageView data, ClipboardHistoryItem? item, bool skipBitmap = false)
             {
+                if (data.Contains("ExcludeClipboardContentFromMonitorProcessing")) return;
                 string stamp = item == null ? "Сейчас" : item.Timestamp.ToLocalTime().ToString("dd.MM  HH:mm:ss");
                 if (!skipBitmap && data.Contains(StandardDataFormats.Bitmap))
                 {
@@ -70,7 +83,11 @@ internal sealed partial class IslandWindow
                 {
                     string value = await data.GetTextAsync();
                     if (!string.IsNullOrWhiteSpace(value) && values.Add(value))
-                        rows.Add(ClipboardText(value, stamp, Preview));
+                    {
+                        var card = ClipboardText(value, stamp, Preview);
+                        card.Tag = value;
+                        rows.Add(card);
+                    }
                 }
             }
 

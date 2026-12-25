@@ -58,9 +58,23 @@ internal sealed class SystemService : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, nint pid);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint GetKeyboardLayout(uint thread);
+    private int layout;
     private void Poll()
     {
         if (disposed) return;
+        uint thread = GetWindowThreadProcessId(Native.GetForegroundWindow(),0);
+        int language = thread == 0 ? 0 : (int)(GetKeyboardLayout(thread).ToInt64() & 65535);
+        if (language != 0 && language != layout)
+        {
+            if (layout != 0)
+            {
+                try { Notify?.Invoke(new("Клавиатура","Раскладка",System.Globalization.CultureInfo.GetCultureInfo(language).NativeName,Glyph.Keyboard,Key:"layout")); }
+                catch (System.Globalization.CultureNotFoundException) { }
+            }
+            layout = language;
+        }
         var newBattery = Native.Battery();
         bool newCaps = Wf.Control.IsKeyLocked(Wf.Keys.CapsLock);
         bool newNum = Wf.Control.IsKeyLocked(Wf.Keys.NumLock);
