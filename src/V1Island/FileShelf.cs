@@ -54,7 +54,7 @@ internal sealed partial class IslandWindow
     {
         var content = Ui.Stack();
         var heading = Ui.Stack(Ui.Text("Полка файлов", 17, true),
-            Ui.Text(shelfFiles.Length == 0 ? "Перетащите сюда файлы или папки" : "Перетащите файл в нужное приложение", 12, quiet: true));
+            Ui.Text(shelfFiles.Length == 0 ? "Снимки и передача по QR-коду" : "Перетащите файл в нужное приложение", 12, quiet: true));
         var icon = Ui.Tile(FileGlyph, size: 36);
         icon.Margin = new Thickness(0, 0, 10, 0);
         DockPanel.SetDock(icon, Dock.Left);
@@ -62,7 +62,16 @@ internal sealed partial class IslandWindow
         var receive = Ui.Button("Принять с телефона · QR", () => Open(Page.Receive));
         Ui.Primary(receive);
         content.Children.Add(Ui.Card(Ui.Split(introduction, Ui.Row(Ui.Button("Снимок области", Screenshot, Glyph.Camera), receive))));
-        if (shelfFiles.Length == 0) return content;
+        if (shelfFiles.Length == 0)
+        {
+            var drop = EmptyPage(FileGlyph, "Перетащите файлы сюда",
+                "Можно добавить и папки. Оригиналы останутся на месте.");
+            drop.BorderBrush = Ui.Muted;
+            return PageBody(content, drop);
+        }
+        var files = new Grid();
+        int columns = shelfFiles.Length == 1 ? 1 : 2;
+        for (int i = 0; i < columns; i++) files.ColumnDefinitions.Add(new ColumnDefinition());
 
         var all = FileDragButton("Перетащить все", "Перетащить или скопировать все файлы", shelfFiles, () => CopyShelfFiles(shelfFiles));
         var clear = Ui.Button("Очистить полку", () => UpdateShelf([]));
@@ -94,10 +103,16 @@ internal sealed partial class IslandWindow
                 }
                 row.Children.Add(FileActions(path));
             }
-            content.Children.Add(Ui.Card(exists && IsShelfImage(path) ? WithShelfPreview(path, row) : row, true));
+            var card = Ui.Card(exists && IsShelfImage(path) ? WithShelfPreview(path, row) : row, true);
+            int index = files.Children.Count;
+            if (index % columns == 0) files.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(card, index / columns);
+            Grid.SetColumn(card, index % columns);
+            card.Margin = new Thickness(3);
+            files.Children.Add(card);
         }
         revealRenamedPath = null;
-        return content;
+        return PageBody(content, Ui.Scroll(files));
     }
 
     private void EditScreenshot(Border header, string path)

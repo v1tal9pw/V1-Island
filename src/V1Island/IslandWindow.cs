@@ -108,6 +108,8 @@ internal sealed partial class IslandWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (opened && HandleLocalShortcut(e, PanelScope, layers)) return;
+            if (opened && page == Page.Notes && !tasksSelected && e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control)
+            { e.Handled = true; NewNote(); return; }
             if (e.Key != Key.Escape) return;
             e.Handled = true;
             if (cancelShelfRename != null) { cancelShelfRename(); return; }
@@ -201,6 +203,7 @@ internal sealed partial class IslandWindow : Window
         share?.Dispose();
         receiving?.Cancel();
         flushDraft?.Invoke();
+        RetryDrafts();
         pointer.Stop();
         maintenance.Stop();
         live.Stop();
@@ -215,6 +218,7 @@ internal sealed partial class IslandWindow : Window
     private DateTime forceUntil;
     private void Maintain()
     {
+        if (HasDrafts && Environment.TickCount64 >= retryDraftsAt) RetryDrafts();
         bool suppress = prefs.GameMode && settings?.IsActive != true && DateTime.UtcNow > forceUntil && Native.Fullscreen(hwnd, Display);
         if (suppress != hiddenByGame)
         {
@@ -379,7 +383,7 @@ internal sealed partial class IslandWindow : Window
         expandedHover = false;
         if (activeNotice != null) { activeNotice = null; expiration.Stop(); }
         page = nextPage;
-        noticeFeedback = null;
+        noticeFeedback = HasDrafts ? DraftWarning : null;
         Render();
         Activate();
         if (Keyboard.FocusedElement is not FrameworkElement { IsLoaded: true } focused || !IsAncestorOf(focused)) Focus();

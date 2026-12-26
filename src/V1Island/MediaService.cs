@@ -12,6 +12,7 @@ internal sealed class MediaService : IDisposable
     private Session? session;
     private Dispatcher Dispatcher => Application.Current.Dispatcher;
     private int revision;
+    internal int TrackVersion { get; private set; }
     private bool disposed;
     private bool? lastPlaying;
     private (string Source, string Title, string Artist)? lastSong;
@@ -62,6 +63,7 @@ internal sealed class MediaService : IDisposable
         if (active == session) { Changed?.Invoke(); return; }
         Detach();
         session = active;
+        TrackVersion++;
         lastPlaying = null;
         revision++;
         Current = null;
@@ -103,6 +105,7 @@ internal sealed class MediaService : IDisposable
     private async Task ReadTrack(bool announce, int retry = 0)
     {
         if (session is not { } current) return;
+        if (announce) TrackVersion++;
         int request = ++revision;
         try
         {

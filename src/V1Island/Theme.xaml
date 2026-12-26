@@ -25,32 +25,37 @@
             </Border>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
-    <CornerRadius x:Key="ButtonRadius">9</CornerRadius>
-    <CornerRadius x:Key="HoverRadius">8</CornerRadius>
+    <CornerRadius x:Key="ButtonRadius">15</CornerRadius>
+    <CornerRadius x:Key="HoverRadius">14</CornerRadius>
     <Style TargetType="Button">
         <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
         <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Background" Value="{DynamicResource ButtonFill}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonEdge}"/>
         <Setter Property="MinHeight" Value="30"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
-        <Setter Property="Padding" Value="10,4"/>
+        <Setter Property="Padding" Value="11,5"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
             <Border x:Name="Surface" CornerRadius="{DynamicResource ButtonRadius}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
                 <Grid>
                     <Border x:Name="Hover" CornerRadius="{DynamicResource HoverRadius}" Background="{DynamicResource HoverFill}" Opacity="0"/>
-                    <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="False"/>
+                    <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="False"/>
                 </Grid>
             </Border>
             <ControlTemplate.Triggers>
-                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".72"/></Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="Surface" Property="Opacity" Value=".82"/>
+                    <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource SelectionEdge}"/>
+                </Trigger>
                 <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentInk}"/></Trigger>
-                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".4"/></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".45"/></Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>

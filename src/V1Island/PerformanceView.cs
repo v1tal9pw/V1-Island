@@ -9,24 +9,26 @@ internal sealed partial class IslandWindow
     private UIElement PerformanceView()
     {
         var grid = new Grid();
-        for (int i = 0; i < 2; i++)
+        bool hasGpu = prefs.Hardware && File.Exists(System.IO.Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"));
+        int columns = hasGpu ? 3 : 2;
+        for (int i = 0; i < columns; i++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            if (i < 2) grid.RowDefinitions.Add(new RowDefinition());
         }
         Action<double?> Chart(int index, string title, Brush ink, bool percent)
         {
             var value = Ui.Text("Сбор данных…", 13, true);
             value.Foreground = ink;
             var trace = new Polyline { Stroke = ink, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
-            var plot = new Grid { Height = 66, ClipToBounds = true, Margin = new Thickness(0, 9, 0, 0) };
+            var plot = new Grid { MinHeight = 66, ClipToBounds = true, Margin = new Thickness(0, 9, 0, 0) };
             foreach (var align in new[] { VerticalAlignment.Top, VerticalAlignment.Center, VerticalAlignment.Bottom })
                 plot.Children.Add(new Border { Height = 1, VerticalAlignment = align, Background = Ui.Line });
             plot.Children.Add(trace);
-            var card = Ui.Card(Ui.Stack(Ui.Split(Ui.Text(title, 13, true), value), plot));
+            var card = Ui.Card(PageBody(Ui.Split(Ui.Text(title, 13, true), value), plot));
             card.Margin = new Thickness(4);
-            Grid.SetRow(card, index / 2);
-            Grid.SetColumn(card, index % 2);
+            Grid.SetRow(card, index / columns);
+            Grid.SetColumn(card, index % columns);
             grid.Children.Add(card);
             var points = new Queue<double>();
             void Draw()
@@ -35,7 +37,7 @@ internal sealed partial class IslandWindow
                 var path = new PointCollection();
                 int n = 60 - points.Count;
                 foreach (double point in points)
-                    path.Add(new Point(n++ * plot.ActualWidth / 59, 64 - 62 * Math.Clamp(point / maximum, 0, 1)));
+                    path.Add(new Point(n++ * plot.ActualWidth / 59, 2 + Math.Max(0, plot.ActualHeight - 4) * (1 - Math.Clamp(point / maximum, 0, 1))));
                 trace.Points = path;
             }
             plot.SizeChanged += (_, _) => Draw();
@@ -51,14 +53,16 @@ internal sealed partial class IslandWindow
         }
         var cpu = Chart(0, "Процессор", Ui.Accent, true);
         var ram = Chart(1, "Память", Ui.Ink, true);
-        var down = Chart(2, "Получение", Ui.Ink, false);
-        var up = Chart(3, "Отправка", Ui.Ink, false);
-        var view = Ui.Stack(Ui.Split(Ui.Text("Нагрузка ПК", 16, true), Ui.Text("Последние 60 секунд", 12, quiet: true)), grid);
-        if (prefs.Hardware) view.Children.Add(HardwareView());
+        var gpu = hasGpu ? Chart(2, "GPU", Ui.Accent, true) : null;
+        var down = Chart(columns, "Получение", Ui.Ink, false);
+        var up = Chart(columns + 1, "Отправка", Ui.Ink, false);
+        if (hasGpu) Grid.SetColumnSpan(grid.Children[^1], 2);
+        var view = PageBody(Ui.Split(Ui.Text("Нагрузка ПК", 16, true), Ui.Text("Последние 60 секунд", 12, quiet: true)), grid, prefs.Hardware ? HardwareView() : null);
         long timestamp = 0, received = 0, sent = 0;
         ulong total = 0, idle = 0;
         void Sample()
         {
+            gpu?.Invoke(extras.GpuLoad);
             var memory = new Native.MemoryStatus { Size = (uint)Marshal.SizeOf<Native.MemoryStatus>() };
             ram(Native.GlobalMemoryStatusEx(ref memory) ? memory.Load : null);
             if (Native.GetSystemTimes(out var rest, out var kernel, out var user))

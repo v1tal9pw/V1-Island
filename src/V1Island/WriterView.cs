@@ -23,7 +23,7 @@ internal sealed partial class IslandWindow
     private Action? flushDraft;
     private FrameworkElement WriterView()
     {
-        var documents = store.Read<List<string>>("writer-docs") ?? [];
+        var documents = pendingDocuments ?? store.Read<List<string>>("writer-docs") ?? [];
         if (documents.Count == 0) documents.Add("");
         int index = Math.Clamp(store.Read<int>("writer-index"),0,documents.Count-1);
         bool paper = store.Read<bool?>("writer-paper") ?? prefs.WhiteTheme;
@@ -95,15 +95,20 @@ internal sealed partial class IslandWindow
             pending.Stop();
             if (documents[index] == editor.Text) return;
             documents[index] = editor.Text;
-            store.Write("writer-docs",documents);
+            SaveDocuments(documents);
         }
         flushDraft = Save;
         pending.Tick += (_,_) => Save();
         void Select(int next)
         {
             Save();
-            if (next == documents.Count) { documents.Add(""); store.Write("writer-docs",documents); }
-            store.Write("writer-index",next);
+            if (pendingDocuments != null) return;
+            if (next == documents.Count)
+            {
+                if (!TryWrite(() => store.Write("writer-docs", documents.Append("").ToList()))) return;
+                documents.Add("");
+            }
+            if (!TryWrite(() => store.Write("writer-index",next))) return;
             Open(Page.Writer);
         }
         editor.Loaded += (_,_) => { editor.Focus(); editor.CaretIndex = editor.Text.Length; editor.ScrollToEnd(); Position(); };
@@ -131,11 +136,11 @@ internal sealed partial class IslandWindow
         var menu = Ui.Menu($"Документ {index+1}",documents.Select((text,i) => ($"{i+1}   {text.Split('\n')[0].Trim()[..Math.Min(26,text.Split('\n')[0].Trim().Length)]}",(Action)(() => Select(i)))));
         ((MenuItem)menu.ContextMenu!.Items[index]).IsChecked = true;
         var controls = Ui.Row(menu,Ui.Button("Новый документ",()=>Select(documents.Count),"\uE710"),
-            Ui.Button("Бумага",()=> { paper = !paper; store.Write("writer-paper",paper); Paint(); },"\uE790"));
+            Ui.Button("Бумага",()=> { paper = !paper; TryWrite(() => store.Write("writer-paper",paper)); Paint(); },"\uE790"));
         var clicks = Ui.Button("Звук клавиш",()=>{},Glyph.Volume);
-        clicks.Click += (_,_) => { sound = !sound; clicks.Opacity = sound ? 1 : .55; store.Write("writer-click",sound); };
+        clicks.Click += (_,_) => { sound = !sound; clicks.Opacity = sound ? 1 : .55; TryWrite(() => store.Write("writer-click",sound)); };
         clicks.Opacity = sound ? 1 : .55;
-        var tools = Ui.Row(count,clicks,Ui.Button("Свет",()=> { light = !light; store.Write("writer-dark",!light); Paint(); },"\uE706"),
+        var tools = Ui.Row(count,clicks,Ui.Button("Свет",()=> { light = !light; TryWrite(() => store.Write("writer-dark",!light)); Paint(); },"\uE706"),
             Ui.Button("Экспорт",Export,Glyph.Download));
         var bar = Ui.Split(controls,tools).WithMargin(new Thickness(0,0,0,10));
         DockPanel.SetDock(bar,Dock.Top);

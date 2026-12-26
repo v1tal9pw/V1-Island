@@ -229,7 +229,7 @@ internal sealed class Countdown : ObservableObject, IDisposable
         get
         {
             var rounded = TimeSpan.FromSeconds(Math.Ceiling(Remaining.TotalSeconds));
-            return rounded.TotalHours >= 1 ? rounded.ToString(@"h\:mm\:ss") : rounded.ToString(@"mm\:ss");
+            return rounded.TotalHours >= 1 ? $"{(int)rounded.TotalHours}:{rounded.Minutes:00}:{rounded.Seconds:00}" : rounded.ToString(@"mm\:ss");
         }
     }
 

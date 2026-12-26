@@ -33,12 +33,13 @@ internal sealed partial class IslandWindow
         var layout = Ui.Stack();
         if (prefs.FixedPanel)
         {
-            clockDisplay = Ui.Text("", 26, true);
+            clockDisplay = Ui.Text("", 34, true);
             clockDate = Ui.Text("", 13, quiet:true);
             System.Windows.Documents.Typography.SetNumeralAlignment(clockDisplay,FontNumeralAlignment.Tabular);
-            double gap = Math.Clamp(((sharedHeight ?? 450)-330)/5,8,36);
-            layout.Children.Add(Ui.Split(clockDisplay,clockDate).WithMargin(new Thickness(12,0,16,gap)));
-            top.Margin = new Thickness(0,0,0,gap);
+            var header = Ui.Split(clockDisplay,clockDate).WithMargin(new Thickness(12,0,16,10));
+            top.VerticalAlignment = VerticalAlignment.Center;
+            var overview = Ui.Card(top, true);
+            return PageBody(header, overview, prefs.ShowDock ? LaunchDock() : null);
         }
         layout.Children.Add(top);
         if (prefs.ShowDock) layout.Children.Add(LaunchDock());
@@ -303,11 +304,19 @@ internal sealed partial class IslandWindow
                 try { Process.Start(new ProcessStartInfo("ms-settings:" + uri) { UseShellExecute = true }); }
                 catch (Exception) { Feedback("Настройки Windows недоступны"); }
             });
+            var icon = uri switch
+            {
+                "network-wifi" => Glyph.Network, "bluetooth" => Glyph.Bluetooth, "display" => "\uE706",
+                "nightlight" => "\uE708", "powersleep" => Glyph.Battery, _ => Glyph.Volume
+            };
+            var title = Ui.Text(label + "  ↗", 13, true);
+            title.TextAlignment = TextAlignment.Center;
+            button.Content = Ui.Stack(Ui.Icon(icon, 23).WithMargin(new Thickness(0,0,0,8)), title);
             button.Margin = new Thickness(3);
-            button.Height = 42;
+            button.MinHeight = 68;
             grid.Children.Add(button);
         }
-        return Ui.Stack(Ui.Text("Центр управления",16,true),grid.WithMargin(new Thickness(0,10,0,10)),
-            VolumeView(false), Ui.Row(QuickButton(QuickAction.Microphone),QuickButton(QuickAction.Quiet)));
+        return PageBody(Ui.Text("Центр управления",16,true),grid.WithMargin(new Thickness(0,10,0,10)),Ui.Stack(
+            VolumeView(false), Ui.Row(QuickButton(QuickAction.Microphone),QuickButton(QuickAction.Quiet))));
     }
 }

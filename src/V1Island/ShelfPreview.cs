@@ -25,7 +25,7 @@ internal sealed partial class IslandWindow
         void SetSize(bool large)
         {
             expanded = large;
-            DockPanel.SetDock(button, large ? Dock.Top : Dock.Left);
+            DockPanel.SetDock(button, large || shelfFiles.Length > 1 ? Dock.Top : Dock.Left);
             button.Width = large ? double.NaN : 88;
             button.Height = large ? 198 : 62;
             button.Margin = large ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 10, 0);

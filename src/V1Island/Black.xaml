@@ -10,7 +10,10 @@
     <SolidColorBrush x:Key="AccentFill" Color="#27FFFFFF"/>
     <SolidColorBrush x:Key="Meter" Color="#ECECEF"/>
     <SolidColorBrush x:Key="OnAccent" Color="#101012"/>
-    <SolidColorBrush x:Key="ButtonFill" Color="#12FFFFFF"/>
+    <SolidColorBrush x:Key="ButtonFill" Color="#1BFFFFFF"/>
+    <SolidColorBrush x:Key="ButtonEdge" Color="#18FFFFFF"/>
+    <SolidColorBrush x:Key="SelectionFill" Color="#42FFFFFF"/>
+    <SolidColorBrush x:Key="SelectionEdge" Color="#59FFFFFF"/>
     <SolidColorBrush x:Key="WindowFill" Color="#0A0A0B"/>
     <SolidColorBrush x:Key="FieldFill" Color="#1F1F22"/>
     <SolidColorBrush x:Key="TrackFill" Color="#38383C"/>

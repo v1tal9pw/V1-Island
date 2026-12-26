@@ -14,7 +14,7 @@ internal sealed partial class IslandWindow
     private TextBlock? seekTimes, weatherIcon;
     private Border? mediaHost, batteryCard;
     private Button? timerPause, timerReset, timerCancel;
-    private Border? timerLine;
+    private Ellipse? timerRing;
     private int noteIndex;
     private bool tasksSelected;
 
@@ -30,10 +30,11 @@ internal sealed partial class IslandWindow
         sleepReadout = null;
         sleepShortcut = null;
         notificationCover = null;
-        lyricLine = null;
+        lyrics = null;
         compactTimer = timerDisplay = timerCaption = clockDisplay = clockDate = volumeLabel = deviceList = weatherDisplay = hardwareDisplay = feedback = seekTimes = weatherIcon = null;
         volumeSlider = seekSlider = null;
-        mediaHost = timerLine = batteryCard = null;
+        mediaHost = batteryCard = null;
+        timerRing = null;
         timerPause = timerReset = timerCancel = null;
     }
 
@@ -188,16 +189,15 @@ internal sealed partial class IslandWindow
             Page.Receive => ReceiveView(),
             Page.Buffer => BufferView(),
             Page.Studio => StudioView(),
-            Page.Player => Ui.Stack(MediaCard(true), LyricsView(), VolumeView(false), SleepButton()),
+            Page.Player => PlayerView(),
             Page.Timer => TimeTools(),
             Page.Notes => NotesView(),
             Page.Audio => AudioView(true),
             Page.Files => FileShelfView(),
             _ => HomeView()
         };
-        FrameworkElement viewport = page is Page.Writer or Page.Actions ? (FrameworkElement)body :
-            page is Page.Files or Page.Audio or Page.Timer ? Ui.Scroll(body) : new FitContent(body);
-        if (prefs.FixedPanel && viewport is FitContent) viewport.VerticalAlignment = VerticalAlignment.Center;
+        FrameworkElement viewport = page is Page.Writer or Page.Actions or Page.Files or Page.Audio or Page.Timer
+            ? (FrameworkElement)body : new FitContent(body);
         root.Children.Add(viewport);
         return root;
     }
@@ -263,18 +263,19 @@ internal sealed partial class IslandWindow
             }
         }
         var configure = Ui.Button("Настроить виджеты", () => { OpenSettings(); settings?.ShowWidgets(); });
-        if (auto != null) return Ui.Stack(auto, configure);
+        if (tileEditor == null && (auto?.Children.Count ?? left.Children.Count + right.Children.Count) == 0)
+            return EmptyPage(Glyph.Grid, "Все виджеты скрыты", "Выберите, что показывать на панели.", configure);
+        if (auto != null) return PageBody(null, auto, configure);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(11) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         if (tileEditor == null)
         {
-            right.Children.Add(configure);
             Grid.SetColumn(right, 2);
             grid.Children.Add(left);
             grid.Children.Add(right);
-            return grid;
+            return PageBody(null, grid, configure);
         }
         var scrollRight = Ui.Scroll(right);
         Grid.SetColumn(scrollRight, 2);
@@ -300,7 +301,7 @@ internal sealed partial class IslandWindow
         var accent = track?.Accent is { } color ? new SolidColorBrush(color) : Ui.Accent;
         var content = Ui.Stack();
         var heading = new DockPanel();
-        var cover = Cover(track, page == Page.Home ? 48 : full ? 68 : 40);
+        var cover = Cover(track, page == Page.Player ? 128 : page == Page.Home ? 48 : full ? 68 : 40);
         cover.Margin = new Thickness(0, 0, 10, 0);
         DockPanel.SetDock(cover, Dock.Left);
         heading.Children.Add(cover);
@@ -331,6 +332,15 @@ internal sealed partial class IslandWindow
             return heading;
         }
 
+        if (page == Page.Player)
+        {
+            heading.Children.Remove(cover);
+            cover.HorizontalAlignment = HorizontalAlignment.Center;
+            cover.Margin = new Thickness(0,0,0,12);
+            content.Children.Add(cover);
+            content.VerticalAlignment = VerticalAlignment.Center;
+            foreach (var line in text.Children.OfType<TextBlock>()) line.TextAlignment = TextAlignment.Center;
+        }
         heading.Children.Add(text);
         content.Children.Add(heading);
         var (position, duration, _) = media.Timeline();
@@ -389,11 +399,13 @@ internal sealed partial class IslandWindow
     private void ScheduleSeek(double fraction)
     {
         seekDelay?.Stop();
+        int version = media.TrackVersion;
         seekDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(225) };
         seekDelay.Tick += async (sender, _) =>
         {
             ((DispatcherTimer)sender!).Stop();
-            if (opened && page is Page.Player or Page.Dashboard or Page.Home) await ControlMedia("seek", fraction);
+            if (version == media.TrackVersion && opened && page is Page.Player or Page.Dashboard or Page.Home)
+                await ControlMedia("seek", fraction);
         };
         seekDelay.Start();
     }
@@ -401,7 +413,10 @@ internal sealed partial class IslandWindow
     private async Task ControlMedia(string action, double fraction = 0)
     {
         if (action is "prev" or "next")
+        {
+            seekDelay?.Stop();
             previousUntil = action == "prev" ? Environment.TickCount64 + 2500 : 0;
+        }
         if (!await media.Send(action, fraction) && opened) Feedback("Медиасессия не приняла команду.");
     }
 
@@ -415,7 +430,7 @@ internal sealed partial class IslandWindow
 
     private Border TimerView(bool full)
     {
-        timerDisplay = Ui.Text(countdown.State == null ? "00:00" : countdown.Display, full ? 44 : 15, true);
+        timerDisplay = Ui.Text(countdown.State == null ? "00:00" : countdown.Display, full ? 29 : 15, true);
         Typography.SetNumeralAlignment(timerDisplay, FontNumeralAlignment.Tabular);
         timerCaption = Ui.Text("Таймер", full ? 13 : 11, quiet: true);
         if (!full)
@@ -427,10 +442,13 @@ internal sealed partial class IslandWindow
             return Ui.Card(row, true);
         }
 
-        timerLine = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.Meter, RenderTransformOrigin = new Point(0, 0),
-            RenderTransform = new ScaleTransform(0, 1), VerticalAlignment = VerticalAlignment.Center };
-        var progress = new Border { Background = Ui.Paint("TrackFill"), Height = 4, CornerRadius = new CornerRadius(2),
-            Child = timerLine, Margin = new Thickness(0, 8, 0, 13) };
+        timerRing = new Ellipse { Stroke = Ui.Meter, StrokeThickness = 6, StrokeDashArray = new DoubleCollection { 0, 100 },
+            RenderTransformOrigin = new Point(.5,.5), RenderTransform = new RotateTransform(-90) };
+        timerCaption.TextAlignment = timerDisplay.TextAlignment = TextAlignment.Center;
+        var readout = Ui.Stack(timerCaption, timerDisplay);
+        readout.VerticalAlignment = VerticalAlignment.Center;
+        var ring = new Grid { Width = 178, Height = 178, Children = {
+            new Ellipse { Stroke = Ui.Paint("TrackFill"), StrokeThickness = 6 }, timerRing, readout } };
         timerPause = Ui.Button("Пауза", countdown.Toggle);
         timerReset = Ui.Button("Сброс", countdown.Reset);
         timerCancel = Ui.Button("Отмена", countdown.Cancel);
@@ -444,9 +462,11 @@ internal sealed partial class IslandWindow
             else Feedback("Введите целое число минут от 1 до 1440.");
         }
 
-        return Ui.Card(Ui.Stack(timerCaption, timerDisplay, progress,
-            Ui.Row(Ui.Button("+1 мин", countdown.AddMinute), timerPause, timerReset, timerCancel), presets,
-            Ui.InputRow(Ui.Hint(custom, "Своя длительность, мин"), startCustom)));
+        var controls = Ui.Stack(Ui.Text("Быстрый старт", 16, true), presets.WithMargin(new Thickness(0,9,0,6)),
+            Ui.InputRow(Ui.Hint(custom, "Своя длительность, мин"), startCustom),
+            Ui.Row(Ui.Button("+1 мин", countdown.AddMinute), timerPause, timerReset, timerCancel).WithMargin(new Thickness(0,10,0,0)));
+        controls.VerticalAlignment = VerticalAlignment.Center;
+        return Ui.Card(Columns(ring, controls, .36));
     }
 
     private void UpdateTimer()
@@ -463,15 +483,16 @@ internal sealed partial class IslandWindow
             timerPause.Content = current?.End == null ? "Продолжить" : "Пауза";
             AutomationProperties.SetName(timerPause, (string)timerPause.Content);
         }
-        if (timerLine?.RenderTransform is ScaleTransform progress)
+        if (timerRing != null)
         {
-            double next = current is { Initial: > 0 } ? Math.Clamp(countdown.Remaining.TotalSeconds / current.Initial, 0, 1) : 0;
-            if (Math.Abs(progress.ScaleX - next) > .0001)
-                progress.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(next, TimeSpan.FromMilliseconds(150 * MotionScale)));
+            double remaining = current is { Initial: > 0 } ? Math.Clamp(countdown.Remaining.TotalSeconds / current.Initial, 0, 1) : 0;
+            double arc = Math.PI * 172 / 6 * remaining;
+            if (Math.Abs(timerRing.StrokeDashArray[0] - arc) > .0001)
+                timerRing.StrokeDashArray = new DoubleCollection { arc, 100 };
         }
     }
 
-    private Border VolumeView(bool showTitle)
+    private Border VolumeView(bool showTitle, bool withSleep = false)
     {
         volumeLabel = Ui.Text(audio.Available ? $"{audio.Volume:0}%" : "Недоступно", 12, true);
         var speaker = Ui.Button("Звук", () => { if (page != Page.Audio) Open(Page.Audio); else audio.ToggleMute(false); }, Glyph.Volume);
@@ -479,7 +500,19 @@ internal sealed partial class IslandWindow
         volumeSlider = Ui.Slider("Системная громкость", 100, audio.Volume, audio.SetVolume);
         volumeSlider.IsEnabled = audio.Available;
         volumeSlider.Margin = new Thickness(8, 0, 9, 0);
-        var controls = new DockPanel { Children = { speaker, volumeLabel, volumeSlider } };
+        var controls = new DockPanel();
+        if (withSleep)
+        {
+            var sleep = SleepButton();
+            sleep.VerticalAlignment = VerticalAlignment.Center;
+            var slot = new Border { Child = sleep, BorderBrush = Ui.Line, BorderThickness = new Thickness(1,0,0,0),
+                Padding = new Thickness(10,0,0,0), Margin = new Thickness(12,0,0,0) };
+            DockPanel.SetDock(slot, Dock.Right);
+            controls.Children.Add(slot);
+        }
+        controls.Children.Add(speaker);
+        controls.Children.Add(volumeLabel);
+        controls.Children.Add(volumeSlider);
         DockPanel.SetDock(speaker, Dock.Left);
         DockPanel.SetDock(volumeLabel, Dock.Right);
         if (showTitle && prefs.AutoTiles && tileEditor == null)
@@ -500,8 +533,8 @@ internal sealed partial class IslandWindow
         var playback = audio.Endpoints(DataFlow.Render);
         var capture = audio.Endpoints(DataFlow.Capture);
         var muteMic = MicrophoneButton(withLabel: true);
-        content.Children.Add(Ui.Card(Ui.Stack(EndpointPicker("Общий выход Windows", audio.OutputId, playback),
-            EndpointPicker("Микрофон", audio.InputId, capture),
+        content.Children.Add(Ui.Card(Ui.Stack(Columns(EndpointPicker("Общий выход Windows", audio.OutputId, playback),
+            EndpointPicker("Микрофон", audio.InputId, capture), .5),
             Ui.Row(muteMic, Ui.Button("Обновить список", () => Open(Page.Audio))))));
         deviceList = Ui.Text("", 12, quiet: true);
         deviceList.TextWrapping = TextWrapping.Wrap;
@@ -509,7 +542,11 @@ internal sealed partial class IslandWindow
         var mixer = Ui.Stack(Ui.Text("Микшер приложений", 14, true));
         var sessions = audio.Mixer();
         var meters = new Dictionary<uint,ScaleTransform>();
-        if (sessions.Length == 0) mixer.Children.Add(Ui.Text("Запустите воспроизведение и обновите список", 12, quiet: true));
+        if (sessions.Length == 0)
+            return PageBody(content, EmptyPage(Glyph.Volume, "Нет активных приложений", "Включите звук в приложении и обновите список."));
+        var cards = new System.Windows.Controls.Primitives.UniformGrid
+            { Columns = Math.Min(sessions.Length, prefs.DashboardWidth >= 810 ? 3 : 2) };
+        mixer.Children.Add(cards);
         foreach (var app in sessions)
         {
             bool muted = app.Muted;
@@ -522,13 +559,23 @@ internal sealed partial class IslandWindow
                 mute.Content = muted ? "Включить" : "Заглушить";
                 AutomationProperties.SetName(mute, mute.Content + " · " + app.Name);
             }
-            var row = Ui.Stack(Ui.Split(MixerLabel(app), mute).WithMargin(new Thickness(0, 0, 0, 6)),
-                AppOutputPicker(app, playback),
-                Ui.Slider(app.Name + " · громкость", 100, app.Volume, value => audio.SetAppVolume(app.Id, value)));
+            var level = Ui.Text($"{app.Volume:0}%", 19, true);
+            var slider = Ui.Slider(app.Name + " · громкость", 100, app.Volume, value =>
+            {
+                level.Text = $"{value:0}%";
+                audio.SetAppVolume(app.Id, value);
+            });
+            slider.Width = 118;
+            slider.LayoutTransform = new RotateTransform(-90);
+            slider.Margin = new Thickness(0,0,12,0);
+            DockPanel.SetDock(slider, Dock.Left);
+            var info = Ui.Stack(MixerLabel(app), Ui.Split(level, mute).WithMargin(new Thickness(0,7,0,7)),
+                AppOutputPicker(app, playback));
+            var row = Ui.Stack(new DockPanel { Children = { slider, info } });
             var peak = new ScaleTransform(0,1);
             meters[app.Id] = peak;
             row.Children.Add(new Border { Background = Ui.Meter, Height = 2, RenderTransform = peak });
-            mixer.Children.Add(row.WithMargin(new Thickness(0, 10, 0, 3)));
+            cards.Children.Add(Ui.Card(row).WithMargin(new Thickness(3)));
         }
         if (meters.Count > 0)
         {
@@ -546,8 +593,7 @@ internal sealed partial class IslandWindow
             mixer.Loaded += (_,_) => meter.Start();
             mixer.Unloaded += (_,_) => meter.Stop();
         }
-        content.Children.Add(Ui.Card(mixer));
-        return content;
+        return PageBody(content, Ui.Scroll(mixer));
     }
 
     private FrameworkElement AppOutputPicker(AppSession app, Endpoint[] devices)
@@ -556,6 +602,8 @@ internal sealed partial class IslandWindow
         menu.HorizontalAlignment = HorizontalAlignment.Stretch;
         var popup = menu.ContextMenu!;
         var actual = Ui.Text(app.Active ? "Сейчас играет через " + app.Output : "Пауза · " + app.Output, 11, quiet: true);
+        actual.TextTrimming = TextTrimming.CharacterEllipsis;
+        actual.ToolTip = actual.Text;
         void SetLabel(string? id, Endpoint[] outputs)
         {
             string label = id == null ? "По умолчанию" : outputs.FirstOrDefault(e =>

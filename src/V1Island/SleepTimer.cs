@@ -51,13 +51,20 @@ internal sealed partial class IslandWindow
     private bool shutdownWhenDue;
     private string sleepResult = "";
     private TextBlock? sleepReadout;
-    private Button? sleepShortcut;
+    private TextBlock? sleepShortcut;
 
     private Button SleepButton()
     {
-        sleepShortcut = Ui.Button("Таймер сна", () => Open(Page.Sleep));
+        var button = Ui.Button("Таймер сна", () => Open(Page.Sleep));
+        sleepShortcut = Ui.Text("", 12, true);
+        button.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children = { Ui.Icon("\uE708", 15).WithMargin(new Thickness(0,0,7,0)), sleepShortcut }
+        };
+        button.MinHeight = 32;
         UpdateSleepLabels();
-        return sleepShortcut;
+        return button;
     }
 
     private void StartSleep(int minutes, bool shutdown)
@@ -86,7 +93,7 @@ internal sealed partial class IslandWindow
 
     private UIElement SleepView()
     {
-        sleepReadout = Ui.Text("", 20, true);
+        sleepReadout = Ui.Text("", sleepDue == null ? 20 : 28, true);
         sleepReadout.TextWrapping = TextWrapping.Wrap;
         var panel = Ui.Stack(Ui.Text("Таймер сна", 16, true), sleepReadout.WithMargin(new Thickness(0, 8, 0, 12)));
         if (sleepDue != null)
@@ -98,10 +105,24 @@ internal sealed partial class IslandWindow
         {
             var minutes = new TextBox { Text = "30", MaxLength = 4, Width = 84 };
             System.Windows.Automation.AutomationProperties.SetName(minutes, "Минут до срабатывания");
-            var presets = Ui.Row(minutes, Ui.Text("минут", 12, quiet: true));
+            var presets = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5 };
             foreach (int count in new[] { 15, 30, 45, 60, 90 })
-                presets.Children.Add(Ui.Button(count + " мин", () => minutes.Text = count.ToString()));
+            {
+                var preset = Ui.Button(count + " мин", () => minutes.Text = count.ToString());
+                preset.Margin = new Thickness(0,0,5,0);
+                preset.Padding = new Thickness(3,5,3,5);
+                void SelectPreset()
+                {
+                    bool selected = int.TryParse(minutes.Text, out int value) && value == count;
+                    preset.SetResourceReference(BackgroundProperty, selected ? "Accent" : "ButtonFill");
+                    preset.SetResourceReference(ForegroundProperty, selected ? "OnAccent" : "Ink");
+                }
+                minutes.TextChanged += (_, _) => SelectPreset();
+                SelectPreset();
+                presets.Children.Add(preset);
+            }
             panel.Children.Add(presets);
+            panel.Children.Add(Ui.Row(minutes, Ui.Text("минут", 12, quiet: true)).WithMargin(new Thickness(0,10,0,0)));
             var confirm = Ui.Stack();
             void Start(bool shutdown)
             {
@@ -131,11 +152,13 @@ internal sealed partial class IslandWindow
         detail.TextWrapping = TextWrapping.Wrap;
         panel.Children.Add(detail.WithMargin(new Thickness(0, 10, 0, 0)));
         UpdateSleepLabels();
-        return Ui.Stack(Ui.Card(panel));
+        panel.VerticalAlignment = VerticalAlignment.Center;
+        return Ui.Card(Columns(new Viewbox { Child = Emblem("\uE708", true), MaxWidth = 162, MaxHeight = 162 }, panel, .32));
     }
 
     private void UpdateSleepLabels()
     {
+        if (sleepRailDot != null) sleepRailDot.Visibility = sleepDue.HasValue ? Visibility.Visible : Visibility.Hidden;
         string? active = null;
         if (sleepDue is { } due)
         {
@@ -145,7 +168,7 @@ internal sealed partial class IslandWindow
             active = $"{(shutdownWhenDue ? "Выключение" : "Пауза")} · {(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}";
         }
         if (sleepReadout != null) sleepReadout.Text = active ?? (sleepResult.Length > 0 ? sleepResult : "Задайте время");
-        if (sleepShortcut != null) sleepShortcut.Content = active ?? "Таймер сна";
+        if (sleepShortcut != null) sleepShortcut.Text = active ?? "Таймер сна";
     }
 
     private async Task CheckSleep()

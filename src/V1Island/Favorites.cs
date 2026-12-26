@@ -185,11 +185,12 @@ internal sealed partial class IslandWindow
                 list.Children.Add(card);
             }
             if (list.Children.Count == 0)
-                list.Children.Add(Ui.Text(items.Count == 0 ? "Добавьте объект здесь или нажмите звезду на полке файлов." : "Ничего не найдено", 13, quiet: true));
+                list.Children.Add(EmptyPage("\uE734", items.Count == 0 ? "Здесь будет избранное" : "Нет совпадений",
+                    items.Count == 0 ? "Добавьте файл, папку или ссылку. На полке можно нажать звезду." : "Попробуйте изменить запрос."));
             Ui.Paginate(list, 3);
         }
         search.TextChanged += (_, _) => Filter();
         Filter();
-        return Ui.Stack(header, Ui.Hint(search, "Поиск по названию или адресу").WithMargin(new Thickness(0, 0, 0, 8)), list);
+        return PageBody(Ui.Stack(header, Ui.Hint(search, "Поиск по названию или адресу").WithMargin(new Thickness(0, 0, 0, 8))), list);
     }
 }

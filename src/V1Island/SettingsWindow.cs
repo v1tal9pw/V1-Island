@@ -468,7 +468,7 @@ internal sealed partial class SettingsWindow : Window
         support.HorizontalAlignment = HorizontalAlignment.Left;
         Ui.Primary(support);
         return Ui.Stack(
-            Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.1.5", 18, true),
+            Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.1.8", 18, true),
                 Paragraph("Динамический остров для Windows 11. Музыка, время, заметки и управление звуком."),
                 Paragraph("Escape сворачивает остров. Колесо над капсулой регулирует звук."))),
             Ui.Card(Ui.Stack(Ui.Text("Поддержать проект", 15, true),

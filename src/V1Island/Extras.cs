@@ -90,6 +90,8 @@ internal sealed class Extras : IDisposable
         }
     }
 
+    internal int? GpuLoad { get; private set; }
+
     internal async Task<string> Hardware()
     {
         var lines = new List<string>();
@@ -114,6 +116,7 @@ internal sealed class Extras : IDisposable
         }
         try
         {
+            GpuLoad = null;
             string tool = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
             if (File.Exists(tool))
             {
@@ -130,7 +133,10 @@ internal sealed class Extras : IDisposable
                             var fields = line.Split(',', StringSplitOptions.TrimEntries);
                             if (fields.Length != 4) continue;
                             if (int.TryParse(fields[0], out int gpu))
+                            {
+                                GpuLoad ??= gpu;
                                 lines.Add(int.TryParse(fields[1], out int temperature) ? $"GPU   {gpu}%  ·  {temperature} °C" : $"GPU   {gpu}%");
+                            }
                             if (int.TryParse(fields[2], out int used) && int.TryParse(fields[3], out int totalMemory))
                                 lines.Add($"VRAM   {used} / {totalMemory} МБ");
                         }

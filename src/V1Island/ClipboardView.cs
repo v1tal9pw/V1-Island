@@ -23,7 +23,7 @@ internal sealed partial class IslandWindow
         pager.Visibility = Visibility.Collapsed;
         var refresh = Ui.Button("Обновить", () => Open(Page.Buffer));
         var heading = Ui.Split(caption, Ui.Row(pager, refresh));
-        var list = Ui.Stack();
+        var list = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
         var search = new TextBox { MaxLength = 100 };
         var filter = Ui.Hint(search,"Поиск в буфере");
         var clear = Ui.Button("Очистить журнал",() =>
@@ -32,7 +32,8 @@ internal sealed partial class IslandWindow
             try { if (WinClip.ClearHistory()) Open(Page.Buffer); else Feedback("Очистка недоступна"); }
             catch { Feedback("Очистка недоступна"); }
         });
-        var view = Ui.Stack(heading.WithMargin(new Thickness(0, 0, 0, 5)), Ui.InputRow(filter,clear), list);
+        var view = PageBody(Ui.Stack(heading.WithMargin(new Thickness(0, 0, 0, 5)), Ui.InputRow(filter,clear)), list);
+        list.Margin = new Thickness(0,9,0,0);
 
         host.Child = view;
         var status = Ui.Text("Загрузка…", 13, quiet: true);
@@ -51,8 +52,8 @@ internal sealed partial class IslandWindow
             number.Text = $"{pageIndex + 1} / {pages}";
             pager.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
             list.Children.Clear();
-            if (rows.Count == 0) list.Children.Add(status);
-            if (found.Count == 0 && rows.Count > 0) list.Children.Add(Ui.Text("Ничего не найдено"));
+            if (rows.Count == 0) list.Children.Add(EmptyPage("\uE77F", status.Text, "Скопируйте текст или изображение и обновите список."));
+            if (found.Count == 0 && rows.Count > 0) list.Children.Add(EmptyPage("\uE721","Нет совпадений","Попробуйте изменить запрос."));
             foreach (var row in found.Skip(pageIndex * 3).Take(3)) list.Children.Add(row);
         }
 
@@ -118,16 +119,17 @@ internal sealed partial class IslandWindow
         return host;
     }
 
-    private static Border ClipboardCard(FrameworkElement left, FrameworkElement body, Action copy)
+    private static Border ClipboardCard(FrameworkElement left, StackPanel body, Action copy)
     {
-        left.Margin = new Thickness(0, 0, 12, 0);
+        left.Margin = new Thickness(0, 2, 0, 12);
+        left.HorizontalAlignment = HorizontalAlignment.Center;
         var action = Ui.Button("Копировать", copy);
-        action.Margin = new Thickness(10, 0, 0, 0);
-        action.VerticalAlignment = body.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(left, Dock.Left);
-        DockPanel.SetDock(action, Dock.Right);
-        var panel = new DockPanel { MinHeight = 58, Children = { left, action, body } };
-        return Ui.Card(panel, true);
+        action.Margin = new Thickness(0, 10, 0, 0);
+        foreach (var line in body.Children.OfType<TextBlock>())
+            line.TextTrimming = TextTrimming.CharacterEllipsis;
+        var card = Ui.Card(PageBody(left, body, action), true);
+        card.Margin = new Thickness(3);
+        return card;
     }
 
     private FrameworkElement ClipboardImage(DataPackageView data, ClipboardHistoryItem? item, string stamp,
@@ -238,7 +240,7 @@ internal sealed partial class IslandWindow
         if (actions.Children.Count == 0)
         {
             sample.TextWrapping = TextWrapping.Wrap;
-            sample.MaxHeight = 36;
+            sample.MaxHeight = 84;
         }
         else actions.Margin = new Thickness(0, 3, 0, 0);
         return ClipboardCard(tile, Ui.Stack(label, sample, actions), () => CopyText(value));

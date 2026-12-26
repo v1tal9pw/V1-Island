@@ -23,10 +23,11 @@ internal sealed partial class IslandWindow
         hint.Margin = new Thickness(0, 5, 0, 5);
         body.Margin = new Thickness(0, 6, 0, 0);
         var side = Ui.Stack(Ui.Text("С телефона на ПК", 16, true), hint, status);
-        var code = new Border { Width = 210, Height = 210, Margin = new Thickness(0, 0, 16, 0) };
+        side.VerticalAlignment = VerticalAlignment.Center;
+        var code = new Border { Child = Emblem(Glyph.Download), Width = 210, Height = 210, Margin = new Thickness(0, 0, 16, 0) };
         DockPanel.SetDock(code, Dock.Left);
         var card = new DockPanel { Children = { code, side } };
-        root.Children.Add(Ui.Card(card));
+        var transfer = Ui.Card(card);
         side.Children.Add(body);
         root.Children.Add(Ui.Split(Ui.Text("Не закрывайте панель до конца передачи", 12, quiet: true),
             Ui.Button("Вернуться к файлам", () => Open(Page.Files))));
@@ -95,7 +96,7 @@ internal sealed partial class IslandWindow
             }
             catch { status.Text = "Не удалось получить адрес компьютера"; }
         };
-        return root;
+        return PageBody(null, transfer, root);
     }
 }
 

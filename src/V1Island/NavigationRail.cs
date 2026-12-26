@@ -25,6 +25,7 @@ internal sealed partial class IslandWindow
     };
     private double railZoom, railWidth;
     private double? previousX;
+    private Border? sleepRailDot;
 
 
     private void HideRail()
@@ -32,6 +33,7 @@ internal sealed partial class IslandWindow
         rail.Visibility = Visibility.Collapsed;
         glass.Margin = new Thickness();
         previousX = null;
+        sleepRailDot = null;
     }
 
     internal int PositionRail(double width, double height, double reveal, double dpi)
@@ -82,23 +84,19 @@ internal sealed partial class IslandWindow
             row.Children.Add(b);
             x += size;
         }
-        foreach (var t in tabs)
+        bool selected = false;
+        void MarkSelected(Button b)
         {
-            bool active = t.Page == page;
-            var b = Ui.Button(t.Name, () =>
-            {
-                if (active && t.Page == Page.Dashboard) return;
-                Open(active ? Page.Dashboard : t.Page);
-            }, t.Icon);
-            if (!active) { Add(b,cell); continue; }
+            if (selected) return;
+            selected = true;
             double size = Math.Min(32,cell);
             double markerX = x + (cell - size) / 2;
             var move = new TranslateTransform();
-            var highlight = new Border { Background = Ui.Paint("AccentFill"), CornerRadius = new CornerRadius(16),
+            var highlight = new Border { Background = Ui.Paint("SelectionFill"), BorderBrush = Ui.Paint("SelectionEdge"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
                 Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(markerX,0,0,0), RenderTransform = move, IsHitTestVisible = false };
             group.Children.Add(highlight);
-            b.Content = Ui.Icon(t.Icon,16,Ui.AccentInk);
+            if (b.Content is TextBlock icon) { icon.FontSize = 16; icon.Foreground = Ui.AccentInk; }
             if (switching && MotionScale > 0 && previousX is double old)
             {
                 var time = TimeSpan.FromMilliseconds(245 * MotionScale);
@@ -107,8 +105,19 @@ internal sealed partial class IslandWindow
                 title.BeginAnimation(OpacityProperty,new DoubleAnimation(.35,1,time));
             }
             previousX = markerX;
+        }
+        foreach (var t in tabs)
+        {
+            bool active = t.Page == page;
+            var b = Ui.Button(t.Name, () =>
+            {
+                if (active && t.Page == Page.Dashboard) return;
+                Open(active ? Page.Dashboard : t.Page);
+            }, t.Icon);
+            if (active) MarkSelected(b);
             Add(b,cell);
         }
+        sleepRailDot = null;
         foreach (var (action,_) in Labels.QuickActions)
             if (prefs.PinnedActions.Contains(action))
             {
@@ -120,8 +129,28 @@ internal sealed partial class IslandWindow
                         QuickAction.Performance => Glyph.Monitor, QuickAction.Capture => Glyph.Camera, _ => "" });
                 }
                 if (action == QuickAction.Quiet && prefs.DoNotDisturb) Ui.Primary(b);
+                if (action == QuickAction.Quiet) b.Content = Ui.Icon("\uE7ED", 15,
+                    prefs.DoNotDisturb ? Ui.Paint("OnAccent") : Ui.Ink);
+                if (QuickPage(action) == page) MarkSelected(b);
+                if (action == QuickAction.Sleep && b.Content is TextBlock moon)
+                {
+                    b.Content = null;
+                    sleepRailDot = new Border
+                    {
+                        Width = 5, Height = 5, CornerRadius = new CornerRadius(3), Background = Ui.Ink,
+                        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                        Visibility = sleepDue.HasValue ? Visibility.Visible : Visibility.Hidden
+                    };
+                    b.Content = new Grid { Width = 21, Height = 21, Children = { moon, sleepRailDot } };
+                }
                 Add(b,cell);
             }
+        if (!selected)
+        {
+            previousX = null;
+            title.Foreground = Ui.AccentInk;
+            if (page == Page.Sleep) title.Text = "☾  Таймер сна";
+        }
         Add(Ui.Button("Настройки",OpenSettings,Glyph.Settings),cell);
         Add(Ui.Button("Свернуть",Collapse,Glyph.Close),cell);
         group.Children.Add(row);

@@ -68,13 +68,14 @@ internal static class Ui
     internal static Button Button(string label, Action click, string? glyph = null)
     {
         var button = new MotionButton { Content = glyph == null ? label : Icon(glyph), ToolTip = glyph == null ? null : label };
+        if (glyph != null) button.Padding = new Thickness(8, 4, 8, 4);
         AutomationProperties.SetName(button, label);
         button.MouseEnter += (_, _) => Highlight(.7);
         button.MouseLeave += (_, _) => Highlight(0);
         void Highlight(double opacity)
         {
             if (button.Template?.FindName("Hover", button) is not Border hover) return;
-            var duration = TimeSpan.FromMilliseconds((opacity > 0 ? 125 : 200) * MotionScale);
+            var duration = TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? (opacity > 0 ? 110 : 170) * MotionScale : 0);
             var start = hover.Opacity;
             hover.Opacity = opacity;
             hover.BeginAnimation(UIElement.OpacityProperty, duration == TimeSpan.Zero ? null :
@@ -219,7 +220,10 @@ internal static class Ui
         return check;
     }
 
-    internal static TextBox Entry(string hint, Action<string> submit, int limit = 500)
+    internal static TextBox Entry(string hint, Action<string> submit, int limit = 500) =>
+        TryEntry(hint, text => { submit(text); return true; }, limit);
+
+    internal static TextBox TryEntry(string hint, Func<string, bool> submit, int limit)
     {
         var field = new TextBox { MaxLength = limit, ToolTip = hint, MinHeight = 36, VerticalContentAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(field, hint);
@@ -227,7 +231,7 @@ internal static class Ui
         {
             if (e.Key != Key.Enter) return;
             e.Handled = true;
-            if (field.Text.Trim() is { Length: > 0 } text) { submit(text); field.Clear(); }
+            if (field.Text.Trim() is { Length: > 0 } text) { if (submit(text)) field.Clear(); }
         };
         return field;
     }

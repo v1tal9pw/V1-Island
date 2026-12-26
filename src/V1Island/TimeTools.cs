@@ -100,8 +100,14 @@ internal sealed partial class IslandWindow
         input.KeyDown += (_,e) => { if (e.Key == Key.Enter) Add(false); };
         showTimes = Tick;
         Build();
-        var fields = Ui.Row(new Border { Width=145, Child=Ui.Hint(label,"Событие") },new Border { Width=185, Child=Ui.Hint(input,"Мин. или дата и время") },
-            Ui.Button("+ Таймер",()=>Add(false)),Ui.Button("+ Секундомер",()=>Add(true)));
-        return Ui.Stack(TimerView(true),fields,rows);
+        var fields = Ui.Split(Columns(Ui.Hint(label,"Событие"),Ui.Hint(input,"Мин. или дата и время"),.42),
+            Ui.Row(Ui.Button("+ Таймер",()=>Add(false)),Ui.Button("+ Секундомер",()=>Add(true)))
+                .WithMargin(new Thickness(8,0,0,0)));
+        var hint = Ui.Text("Для таймера укажите минуты или дату со временем. Для секундомера достаточно названия.", 12, quiet:true);
+        hint.TextWrapping = TextWrapping.Wrap;
+        var extrasPanel = Ui.Stack(Ui.Text("Дополнительные таймеры и секундомеры", 15, true),
+            hint.WithMargin(new Thickness(0,5,0,12)), fields, rows);
+        extrasPanel.VerticalAlignment = VerticalAlignment.Center;
+        return Ui.Scroll(PageBody(TimerView(true), Ui.Card(extrasPanel)));
     }
 }

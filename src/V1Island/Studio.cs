@@ -28,7 +28,7 @@ internal sealed partial class IslandWindow
         var root = Ui.Card(Ui.Stack(Ui.Text("OBS Studio", 17, true), status,
             Ui.Text("Пароль WebSocket · не сохраняется", 12, quiet: true), password, connect,
             record, stream, actions, scenes));
-        root.VerticalAlignment = VerticalAlignment.Top;
+        root.VerticalAlignment = VerticalAlignment.Center;
         void Disconnect()
         {
             timer.Stop();
@@ -89,7 +89,7 @@ internal sealed partial class IslandWindow
         connect.Click += async (_, _) => { if (client == null) await Refresh(); else Disconnect(); };
         timer.Tick += async (_, _) => await Refresh();
         root.Unloaded += (_, _) => { Disconnect(); password.Clear(); };
-        return root;
+        return Columns(Emblem(Glyph.Monitor), root, .29);
     }
 }
 

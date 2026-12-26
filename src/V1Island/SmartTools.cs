@@ -1,4 +1,3 @@
-using System.Windows.Media.Animation;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
@@ -26,19 +25,41 @@ internal sealed partial class IslandWindow
     }
 
     private static readonly HttpClient lyricsClient = new() { Timeout = TimeSpan.FromSeconds(9), MaxResponseContentBufferSize = 2_000_000 };
-    private TextBlock? lyricLine;
+    private LyricsPanel? lyrics;
     private (string Title, string Artist)? lyricSong;
     private (double Time, string Text)[] lines = [];
     private string lyricStatus = "";
     private int lyricRequest;
 
-    private UIElement LyricsView()
+    private UIElement PlayerView()
     {
-        lyricLine = Ui.Text("", 15, true);
-        lyricLine.TextWrapping = TextWrapping.Wrap;
+        var player = MediaCard(true);
+        var panel = lyrics = new LyricsPanel(MotionScale);
         var search = Ui.Button("Найти в LRCLIB", async () => await LoadLyrics());
         search.ToolTip = "Отправить название трека и исполнителя в LRCLIB";
-        return Ui.Card(Ui.Stack(Ui.Split(Ui.Text("Текст песни", 13, true), search), lyricLine), true);
+        var expand = Ui.Button("Развернуть текст", () => { }, "\uE740");
+        var heading = Ui.Split(Ui.Text("Текст песни", 14, true), Ui.Row(search, expand));
+        var card = Ui.Card(PageBody(heading, panel));
+        var columns = Columns(player, card, .48);
+        expand.Click += (_, _) =>
+        {
+            bool wide = player.Visibility == Visibility.Visible;
+            player.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
+            Grid.SetColumn(card, wide ? 0 : 2);
+            Grid.SetColumnSpan(card, wide ? 3 : 1);
+            expand.Content = Ui.Icon(wide ? "\uE73F" : "\uE740");
+            expand.ToolTip = wide ? "Вернуться к плееру" : "Развернуть текст";
+            System.Windows.Automation.AutomationProperties.SetName(expand, (string)expand.ToolTip);
+        };
+        var tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(90) };
+        tick.Tick += (_, _) =>
+        {
+            if (panel != lyrics || !opened || stopping) { tick.Stop(); return; }
+            if (lines.Length > 0 && media.Current?.Playing == true) UpdateLyrics();
+        };
+        panel.Loaded += (_, _) => { if (panel == lyrics) tick.Start(); };
+        panel.Unloaded += (_, _) => tick.Stop();
+        return PageBody(null, columns, VolumeView(false, true));
     }
 
     internal static (double Time, string Text)[] ParseLyrics(string lrc) =>
@@ -74,22 +95,15 @@ internal sealed partial class IslandWindow
 
     private void UpdateLyrics()
     {
-        if (lyricLine == null) return;
-        if (media.Current is not { } track || lyricSong != (track.Title, track.Artist))
+        if (lyrics == null) return;
+        var track = media.Current;
+        if (track == null || lyricSong != (track.Title, track.Artist))
         {
-            lyricLine.Text = "Поиск по названию и исполнителю";
+            lyrics.Message(track == null ? "Запустите музыку" : "Поиск по названию и исполнителю");
             return;
         }
-        double time = media.Timeline().Position.TotalSeconds;
-        string? text = lines.LastOrDefault(x => x.Time <= time).Text;
-        var next = lines.Length == 0 ? lyricStatus : string.IsNullOrEmpty(text) ? "♪" : text;
-        if (lyricLine.Text == next) return;
-        lyricLine.Text = next;
-        if (MotionScale <= 0) return;
-        var lift = new TranslateTransform();
-        lyricLine.RenderTransform = lift;
-        lift.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(5, 0, TimeSpan.FromMilliseconds(220 * MotionScale))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        if (lines.Length == 0) { lyrics.Message(lyricStatus); return; }
+        var (position, duration, _) = media.Timeline();
+        lyrics.Show(lines, position.TotalSeconds, duration.TotalSeconds, track.Accent);
     }
 }
