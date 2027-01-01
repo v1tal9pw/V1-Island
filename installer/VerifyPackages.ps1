@@ -40,6 +40,8 @@ foreach($arch in $Targets){
     $view=$db.OpenView("SELECT Value FROM Property WHERE Property='ProductVersion'")
     $view.Execute()
     $version=$view.Fetch().StringData(1)
-    if($version -ne [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion){throw "Version $version"}
+    # .NET appends the source commit as SemVer build metadata in a Git checkout.
+    $productVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion
+    if ($version -ne $productVersion.Split('+')[0]) { throw "MSI $version, EXE $productVersion" }
     "$arch $template $version $condition OK"
 }
