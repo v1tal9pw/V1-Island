@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Комната · V1 Island</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:28px 18px;max-width:560px;background:#101012;color:#fafafa;font:16px/1.45 system-ui,sans-serif}
+header,article{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{font-weight:650}small,p{color:#b6b6bf;font-size:14px}
+h1{font-size:30px;margin:26px 0 0}h2{font-size:19px;margin:28px 0 12px}
+p{margin:6px 0 18px}
+section,article{background:#1e1e22;padding:18px;border:1px solid #303036;border-radius:20px;margin-bottom:10px}
+select,button,a{border-radius:13px;border:0;font:inherit;padding:13px}
+select,button{width:100%;margin-top:10px}
+select{background:#303036;color:white}
+button,a{background:#fafafa;color:#121214;font-weight:650;text-decoration:none}
+button:disabled{opacity:.42}
+a{font-size:14px;padding:12px}
+article div{min-width:0;overflow-wrap:anywhere}
+small,output{display:block}
+output:not(:empty){margin-top:12px}
+progress{width:100%;accent-color:white;margin-top:12px}
+#connection{color:#99e8bf;font-size:14px}
+footer{color:#aaaab4;font-size:13px;margin:26px 2px}
+</style>
+<header>V1 Island <span id="connection">Подключение…</span></header>
+<h1 id="me">Локальная комната</h1>
+<p id="info">Оставьте страницу открытой во время передачи.</p>
+<section>
+<label for="to">Получатель</label>
+<select id="to"><option value="">Выберите устройство</option><option value="0">Всем в комнате</option></select>
+<input type="file" id="picker" multiple hidden>
+<button id="send" disabled>Выбрать и отправить файлы</button>
+<progress id="bar" hidden></progress>
+<output id="message" aria-live="polite"></output>
+</section>
+<h2>Файлы комнаты</h2>
+<div id="items"></div>
+<footer>Файлы временно хранятся на ПК до закрытия комнаты. Общие файлы видны всем, кто откроет QR-код. Используйте только доверенную сеть. HTTP без шифрования.</footer>
+<script>
+const $=id=>document.getElementById(id), to=$('to'), picker=$('picker'), send=$('send'), bar=$('bar');
+const key='v1'+location.pathname;
+let secret=Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('');
+try{secret=sessionStorage.getItem(key)||secret;sessionStorage.setItem(key,secret)}catch{}
+let online=false,busy=false,previous='',peers='';
+function controls(){send.disabled=busy||!online||!to.value;to.disabled=busy||!online}
+to.onchange=controls;
+function show(s){
+ $('me').textContent='Устройство №'+s.me;
+ $('info').textContent=s.peers.length?'Назовите свой номер отправителю.':'Откройте этот же QR-код на другом устройстве.';
+ if(peers!==s.peers.join(',')){
+   const old=to.value;
+   to.length=2;
+   for(const id of s.peers)to.add(new Option('Устройство №'+id,id));
+   to.value=old;
+   if(to.selectedIndex<0)to.value='';
+   peers=s.peers.join(',');
+ }
+ const snapshot=JSON.stringify(s.files);
+ if(snapshot===previous)return;
+ previous=snapshot;
+ const list=$('items');
+ list.textContent=s.files.length?'':'Здесь появятся полученные и отправленные файлы.';
+ for(const f of s.files.reverse()){
+   const row=document.createElement('article'), box=document.createElement('div'), detail=document.createElement('small'), link=document.createElement('a');
+   box.textContent=f.name;
+   const size=f.size<1024?f.size+' Б':f.size<1048576?Math.ceil(f.size/1024)+' КБ':(f.size/1048576).toFixed(1)+' МБ';
+   detail.textContent=(f.from===s.me?'Вы':'№'+f.from)+' → '+(!f.to?'всем':f.to===s.me?'вам':'№'+f.to)+' · '+size;
+   link.href='?file='+f.id;link.download=f.name;link.textContent='Скачать';
+   box.append(detail);row.append(box,link);list.append(row);
+ }
+}
+async function refresh(){
+ const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),7000);
+ try{
+   const r=await fetch('?state',{method:'POST',headers:{'X-Device':secret},signal:abort.signal});
+   if(!r.ok)throw Error();
+   show(await r.json());online=true;$('connection').textContent='В сети';
+ }catch{online=false;$('connection').textContent='Нет связи с ПК';$('items').textContent='Проверьте сеть и убедитесь, что комната открыта.';previous=''}
+ finally{clearTimeout(timeout);controls();setTimeout(refresh,2000)}
+}
+function upload(file,target,index,total){
+ return new Promise((resolve,reject)=>{
+   const x=new XMLHttpRequest();
+   x.open('POST','?to='+target);
+   x.setRequestHeader('X-Device',secret);
+   x.setRequestHeader('X-Island-Name',encodeURIComponent(file.name));
+   bar.max=file.size||1;bar.value=0;
+   $('message').textContent=index+' из '+total+' · '+file.name;
+   x.upload.onprogress=e=>bar.value=e.loaded;
+   x.onload=()=>x.status===201?resolve():reject(new Error(({409:'Получатель вышел из сети.',507:'На ПК мало места.',429:'Достигнут лимит комнаты.'})[x.status]||'Не удалось отправить файл.'));
+   x.onerror=()=>reject(new Error('Связь с ПК прервалась.'));
+   x.send(file);
+ });
+}
+send.onclick=()=>picker.click();
+picker.onchange=async()=>{
+ const files=Array.from(picker.files),target=to.value;
+ if(!files.length||!target)return;
+ busy=true;controls();bar.hidden=false;
+ let count=0;
+ try{
+   for(const file of files){await upload(file,target,count+1,files.length);count++}
+   $('message').textContent='Отправлено файлов · '+count;
+ }catch(e){$('message').textContent=e.message+' Отправлено · '+count}
+ finally{busy=false;picker.value='';bar.hidden=true;controls()}
+};
+refresh();
+</script>
+</html>

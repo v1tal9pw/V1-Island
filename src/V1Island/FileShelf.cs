@@ -54,14 +54,17 @@ internal sealed partial class IslandWindow
     {
         var content = Ui.Stack();
         var heading = Ui.Stack(Ui.Text("Полка файлов", 17, true),
-            Ui.Text(shelfFiles.Length == 0 ? "Снимки и передача по QR-коду" : "Перетащите файл в нужное приложение", 12, quiet: true));
+            Ui.Text(shelfFiles.Length == 0 ? "Передача по QR-коду" : "Перетащите файл в нужное приложение", 12, quiet: true));
         var icon = Ui.Tile(FileGlyph, size: 36);
         icon.Margin = new Thickness(0, 0, 10, 0);
         DockPanel.SetDock(icon, Dock.Left);
         var introduction = new DockPanel { Children = { icon, heading } };
-        var receive = Ui.Button("Принять с телефона · QR", () => Open(Page.Receive));
-        Ui.Primary(receive);
-        content.Children.Add(Ui.Card(Ui.Split(introduction, Ui.Row(Ui.Button("Снимок области", Screenshot, Glyph.Camera), receive))));
+        var receive = Ui.Button("На ПК · QR", () => Open(Page.Receive));
+        var room = Ui.Button("Комната · QR", () => Open(Page.Room));
+        room.ToolTip = "Обмен файлами между устройствами в одной сети";
+        receive.ToolTip = "Принять файл с телефона на ПК";
+        Ui.Primary(room);
+        content.Children.Add(Ui.Card(Ui.Split(introduction, Ui.Row(Ui.Button("Снимок области", Screenshot, Glyph.Camera), receive, room))));
         if (shelfFiles.Length == 0)
         {
             var drop = EmptyPage(FileGlyph, "Перетащите файлы сюда",

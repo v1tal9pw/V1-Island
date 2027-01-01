@@ -187,7 +187,7 @@ internal sealed partial class IslandWindow
         {
             foreach (var section in Enum.GetValues<Page>())
             {
-                if (section is Page.Actions or Page.Audio or Page.Files or Page.Timer or Page.Writer or Page.Buffer or Page.Studio or Page.Receive
+                if (section is Page.Actions or Page.Audio or Page.Files or Page.Timer or Page.Writer or Page.Buffer or Page.Studio or Page.Receive or Page.Room
                     || section == Page.Home && !prefs.ClassicHome)
                 {
                     tallest = Math.Max(tallest, PreferredHeight(section));

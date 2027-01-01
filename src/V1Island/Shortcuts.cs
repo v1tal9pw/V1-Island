@@ -51,7 +51,7 @@ internal sealed partial class IslandWindow
     private readonly Dictionary<int, (IslandCommand Command, Chord Chord)> registered = [];
     private int nextShortcutId;
     private string PanelScope => tileEditor != null ? "Редактор плиток" :
-        page == Page.Receive ? "Приём с телефона" : Labels.ClickDestinations.First(x => x.Page == page).Label;
+        page == Page.Room ? "Комната" : page == Page.Receive ? "Приём с телефона" : Labels.ClickDestinations.First(x => x.Page == page).Label;
 
     internal IEnumerable<IslandCommand> Commands()
     {
@@ -75,6 +75,7 @@ internal sealed partial class IslandWindow
         yield return new("prev", player, "Предыдущий трек", () => _ = ControlMedia("prev"));
         yield return new("lyrics", player, "Найти текст в LRCLIB", () => { Open(Page.Player); _ = LoadLyrics(); });
         yield return new("autoPlayer", player, "Автоматический выбор плеера", () => media.Select(null));
+        yield return new("room", files, "Локальная комната · QR", () => Open(Page.Room));
         yield return new("receive", files, "Принять с телефона · QR", () => Open(Page.Receive));
         yield return new("copyShelf", files, "Скопировать все файлы с полки", () => CopyShelfFiles(shelfFiles));
         yield return new("notes", files, "Список заметок", () => { tasksSelected = false; Open(Page.Notes); });

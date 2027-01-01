@@ -6,7 +6,7 @@ using Microsoft.Win32;
 namespace V1Island;
 
 internal enum IslandState { Idle, Compact, Notification, Expanded, Dashboard }
-internal enum Page { Home, Player, Timer, Notes, Audio, Files, Buffer, Studio, Dashboard, Receive, Favorites, Sleep, Performance, Control, Writer, Actions }
+internal enum Page { Home, Player, Timer, Notes, Audio, Files, Buffer, Studio, Dashboard, Receive, Favorites, Sleep, Performance, Control, Writer, Actions, Room }
 
 internal sealed partial class IslandWindow : Window
 {
@@ -567,7 +567,7 @@ internal sealed partial class IslandWindow : Window
         flushDraft?.Invoke();
         flushDraft = null;
         if (hwnd == 0 || hiddenByGame || stopping) return;
-        if (!opened || page != Page.Receive) receiving?.Cancel();
+        if (!opened || page is not (Page.Receive or Page.Room)) receiving?.Cancel();
         if (opened || dropPreview || activeNotice != null || hiddenByGame)
         {
             anticipating = false;

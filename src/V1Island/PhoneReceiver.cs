@@ -12,24 +12,24 @@ internal sealed partial class IslandWindow
 {
     private CancellationTokenSource? receiving;
 
-    private UIElement ReceiveView()
+    private UIElement ReceiveView(bool room)
     {
         var root = Ui.Stack();
         var body = Ui.Stack();
         var status = Ui.Text("Подготовка…", 13, true);
         status.TextWrapping = TextWrapping.Wrap;
-        var hint = Ui.Text("Только доверенная сеть · HTTP без шифрования\nОдин файл · 5 минут на начало передачи", 12, quiet: true);
+        var hint = Ui.Text(room ? "Сканируйте один QR на всех устройствах.\nТолько доверенная сеть · HTTP без шифрования" : "Только доверенная сеть · HTTP без шифрования\nОдин файл · 5 минут на начало передачи", 12, quiet: true);
         hint.TextWrapping = TextWrapping.Wrap;
         hint.Margin = new Thickness(0, 5, 0, 5);
         body.Margin = new Thickness(0, 6, 0, 0);
-        var side = Ui.Stack(Ui.Text("С телефона на ПК", 16, true), hint, status);
+        var side = Ui.Stack(Ui.Text(room ? "Локальная комната" : "С телефона на ПК", 16, true), hint, status);
         side.VerticalAlignment = VerticalAlignment.Center;
         var code = new Border { Child = Emblem(Glyph.Download), Width = 210, Height = 210, Margin = new Thickness(0, 0, 16, 0) };
         DockPanel.SetDock(code, Dock.Left);
         var card = new DockPanel { Children = { code, side } };
         var transfer = Ui.Card(card);
         side.Children.Add(body);
-        root.Children.Add(Ui.Split(Ui.Text("Не закрывайте панель до конца передачи", 12, quiet: true),
+        root.Children.Add(Ui.Split(Ui.Text(room ? "При выходе временные копии удалятся" : "Не закрывайте панель до конца передачи", 12, quiet: true),
             Ui.Button("Вернуться к файлам", () => Open(Page.Files))));
         CancellationTokenSource? local = null;
         void Cancel() => local?.Cancel();
@@ -40,13 +40,13 @@ internal sealed partial class IslandWindow
             {
                 var addresses = FileShareSession.Addresses().OrderByDescending(ip => ip.GetAddressBytes() is [192,168,..]).ToArray();
                 if (addresses.Length == 0) { status.Text = "Подключите ПК к локальной сети"; return; }
-                if (shelfFiles.Length >= ShelfCapacity) { status.Text = "Освободите место на полке"; return; }
+                if (!room && shelfFiles.Length >= ShelfCapacity) { status.Text = "Освободите место на полке"; return; }
                 var address = addresses[0];
                 if (addresses.Length > 1)
                     body.Children.Add(Ui.Menu(address.ToString(), addresses.Select(ip =>
                         (ip.ToString(), (Action)(() => Start(ip)))), ""));
                 else body.Children.Add(Ui.Text(address.ToString(), 12));
-                body.Children.Add(Ui.Button("Новый QR-код", () => Start(address)));
+                body.Children.Add(Ui.Button(room ? "Новая комната" : "Новый QR-код", () => Start(address)));
                 body.Children.Add(Ui.Button("Остановить", Cancel));
                 foreach (FrameworkElement button in body.Children) button.Margin = new Thickness(0, 0, 0, 5);
                 Start(address);
@@ -72,6 +72,11 @@ internal sealed partial class IslandWindow
                     });
                     try
                     {
+                        if (room)
+                        {
+                            await Task.Run(() => TransferRoom.Run(ip, events, session.Token));
+                            return;
+                        }
                         string path = await Task.Run(() => PhoneReceiver.Run(ip, PhoneReceiver.Downloads(), events, session.Token));
                         if (stopping) return;
                         if (shelfFiles.Length < ShelfCapacity)
@@ -85,8 +90,8 @@ internal sealed partial class IslandWindow
                             Feedback("Получено в Загрузки → V1 Island · " + Path.GetFileName(path));
                         }
                     }
-                    catch (OperationCanceledException) { if (local == session) status.Text = "Приём остановлен или время вышло"; }
-                    catch (Exception) { if (local == session) status.Text = "Проверьте адрес сети и доступ к папке загрузок"; }
+                    catch (OperationCanceledException) { if (local == session) status.Text = room ? "Комната закрыта" : "Приём остановлен или время вышло"; }
+                    catch (Exception) { if (local == session) status.Text = room ? "Не удалось открыть комнату. Проверьте адрес сети" : "Проверьте адрес сети и доступ к папке загрузок"; }
                     finally
                     {
                         if (receiving == session) receiving = null;
@@ -105,7 +110,7 @@ internal static class PhoneReceiver
     private const long Reserve = 64L * 1024 * 1024;
 
     [DllImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern bool GetFreeSpace(string directory, out long available, nint total, nint free);
+    internal static extern bool GetFreeSpace(string directory, out long available, nint total, nint free);
 
     private static string TransferStatus(long received, long length, double seconds)
     {
@@ -119,9 +124,9 @@ internal static class PhoneReceiver
 
     private static readonly byte[] PageBytes = ReadPage();
 
-    private static byte[] ReadPage()
+    internal static byte[] ReadPage(string name = "Phone")
     {
-        using var resource = typeof(PhoneReceiver).Assembly.GetManifestResourceStream("V1Island.Phone.html")!;
+        using var resource = typeof(PhoneReceiver).Assembly.GetManifestResourceStream($"V1Island.{name}.html")!;
         using var data = new MemoryStream();
         resource.CopyTo(data);
         return data.ToArray();
@@ -138,6 +143,29 @@ internal static class PhoneReceiver
         finally { Marshal.FreeCoTaskMem(path); }
     }
 
+    internal static WebApplication Server(IPAddress address, int connections)
+    {
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseKestrel(options =>
+        {
+            options.Listen(address, 0);
+            options.Limits.MaxConcurrentConnections = connections;
+            options.Limits.MaxRequestBodySize = null;
+            options.Limits.MaxRequestHeadersTotalSize = 16384;
+            options.AddServerHeader = false;
+        });
+        return builder.Build();
+    }
+
+    internal static void Headers(HttpResponse res)
+    {
+        res.Headers.CacheControl = "no-store";
+        res.Headers["Referrer-Policy"] = "no-referrer";
+        res.Headers["X-Content-Type-Options"] = "nosniff";
+        res.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+    }
+
     internal static async Task<string> Run(IPAddress address, string directory, IProgress<string> progress, CancellationToken stop)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -145,26 +173,13 @@ internal static class PhoneReceiver
         var token = lifetime.Token;
         var done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         string key = "/" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
-        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
-        builder.Logging.ClearProviders();
-        builder.WebHost.UseKestrel(options =>
-        {
-            options.Listen(address, 0);
-            options.Limits.MaxConcurrentConnections = 12;
-            options.Limits.MaxRequestBodySize = null;
-            options.Limits.MaxRequestHeadersTotalSize = 16384;
-            options.AddServerHeader = false;
-        });
-        await using var app = builder.Build();
+        await using var app = Server(address, 12);
         int claimed = 0;
         app.Run(async context =>
         {
             var req = context.Request;
             var res = context.Response;
-            res.Headers.CacheControl = "no-store";
-            res.Headers["Referrer-Policy"] = "no-referrer";
-            res.Headers["X-Content-Type-Options"] = "nosniff";
-            res.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+            Headers(res);
             if (req.Path.Value != key || req.Host.Host != address.ToString() || req.Host.Port != context.Connection.LocalPort)
             { res.StatusCode = 404; return; }
             if (HttpMethods.IsGet(req.Method))
@@ -247,7 +262,7 @@ internal static class PhoneReceiver
         finally { await app.StopAsync(TimeSpan.FromSeconds(2)); }
     }
 
-    private static string SafeName(string raw)
+    internal static string SafeName(string raw)
     {
         string name = Path.GetFileName(raw).Trim().TrimEnd('.', ' ');
         foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');

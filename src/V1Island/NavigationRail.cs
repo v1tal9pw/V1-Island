@@ -1,4 +1,4 @@
-﻿using System.Windows.Media.Animation;
+using System.Windows.Media.Animation;
 namespace V1Island;
 
 internal sealed partial class IslandWindow
@@ -68,7 +68,7 @@ internal sealed partial class IslandWindow
         const double titleWidth = 94;
         double cell = prefs.AutoNavigation ? Math.Clamp((width * .92 - titleWidth - 16) / count, 28, 48) : 34;
         var group = new Grid();
-        string caption = page == Page.Receive ? "Приём" : Tabs.FirstOrDefault(t => t.Page == page).Name
+        string caption = page == Page.Room ? "Комната" : page == Page.Receive ? "Приём" : Tabs.FirstOrDefault(t => t.Page == page).Name
             ?? Labels.ClickDestinations.FirstOrDefault(t => t.Page == page).Label ?? "";
         var title = Ui.Text(caption,12,true);
         title.HorizontalAlignment = HorizontalAlignment.Center;

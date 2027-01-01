@@ -186,7 +186,7 @@ internal sealed partial class IslandWindow
             Page.Favorites => FavoritesView(),
             Page.Sleep => SleepView(),
             Page.Performance => PerformanceView(),
-            Page.Receive => ReceiveView(),
+            Page.Receive or Page.Room => ReceiveView(page == Page.Room),
             Page.Buffer => BufferView(),
             Page.Studio => StudioView(),
             Page.Player => PlayerView(),

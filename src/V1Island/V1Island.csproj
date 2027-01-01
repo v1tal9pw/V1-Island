@@ -11,11 +11,12 @@
     <ApplicationIcon>V1Island.ico</ApplicationIcon>
     <AssemblyName>V1Island</AssemblyName>
     <Product>V1 Island</Product>
-    <Version>1.1.8</Version>
+    <Version>1.1.9</Version>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <EmbeddedResource Include="Phone.html" />
+    <EmbeddedResource Include="Room.html" />
     <PackageReference Include="QRCoder" Version="1.7.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.8" />
