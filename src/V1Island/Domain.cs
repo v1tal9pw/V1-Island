@@ -32,7 +32,7 @@ internal enum QuickAction { Favorites, Capture, Performance, Sleep, Quiet, Micro
 internal enum TransitionStyle { Smooth, Spring, Quick }
 internal enum GlassColor { Graphite, Ocean, Violet, Amber, Emerald, Rose, Ice, Copper }
 
-internal sealed class Preferences
+internal sealed class Preferences : IslandLayout
 {
     internal Wf.Screen Display() => Wf.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == Monitor) ??
         Wf.Screen.PrimaryScreen ?? Wf.Screen.AllScreens[0];
@@ -48,15 +48,30 @@ internal sealed class Preferences
         _ => Scale
     };
 
+    public double Horizontal { get; set; } = 50;
+    public bool UpdatedCorners { get; set; }
+    public GlassColor GlassColor { get; set; }
+    public string Accent { get; set; } = "#6875FF";
+    public bool ReducedMotion { get; set; }
+    public string Monitor { get; set; } = "";
+    public Dictionary<string, string> Shortcuts { get; set; } = [];
+    public string Hotkey { get; set; } = "Alt+Space";
+    public bool DoNotDisturb { get; set; }
+    public bool GameMode { get; set; } = true;
+    public bool AutoStart { get; set; }
+    public WeatherPlace WeatherPlace { get; set; } = WeatherPlace.Default;
+}
+
+// Only these properties are shared through configuration files.
+internal class IslandLayout
+{
     public double? CapsuleZoom { get; set; }
     public double? PanelZoom { get; set; }
     public double Scale { get; set; } = 1;
-    public double Horizontal { get; set; } = 50;
     public double Flare { get; set; } = 34;
     public double Tint { get; set; } = .86;
     public double Radius { get; set; } = 36;
     public double CapsuleRadius { get; set; } = 10;
-    public bool UpdatedCorners { get; set; }
     public double CapsuleScale { get; set; } = 1;
     public bool FixedPanel { get; set; } = true;
     public double DashboardWidth { get; set; } = 680;
@@ -69,10 +84,7 @@ internal sealed class Preferences
     public bool AutoNavigation { get; set; } = true;
     public double DashboardHeight { get; set; } = 480;
     public bool WhiteTheme { get; set; }
-    public GlassColor GlassColor { get; set; }
     public double GlassEdge { get; set; } = .32;
-    public string Accent { get; set; } = "#6875FF";
-    public bool ReducedMotion { get; set; }
     public double Motion { get; set; } = 1;
     public TransitionStyle Transition { get; set; } = TransitionStyle.Spring;
     public double OpenDuration { get; set; } = 360;
@@ -95,17 +107,10 @@ internal sealed class Preferences
     public double? TrackSeconds { get; set; }
     internal double DurationFor(bool track) => track ? TrackSeconds ?? NoticeSeconds : NoticeSeconds;
     public double NoticeSeconds { get; set; } = 3;
-    public string Monitor { get; set; } = "";
-    public Dictionary<string, string> Shortcuts { get; set; } = [];
-    public string Hotkey { get; set; } = "Alt+Space";
     public bool Acrylic { get; set; } = false;
-    public bool DoNotDisturb { get; set; }
-    public bool GameMode { get; set; } = true;
-    public bool AutoStart { get; set; }
     public bool Hardware { get; set; }
     public bool WakeOnEvents { get; set; } = true;
     public bool TimerSound { get; set; } = true;
-    public WeatherPlace WeatherPlace { get; set; } = WeatherPlace.Default;
     public List<string> Order { get; set; } = [.. Labels.Widgets];
     public HashSet<string> OppositeColumn { get; set; } = [];
     public Page ClickPage { get; set; } = Page.Home;
@@ -177,6 +182,10 @@ internal sealed class Store : IDisposable
 
     internal void Write<T>(string key, T value) => Run("INSERT OR REPLACE INTO state VALUES ($key,$value)",
         ("$key", key), ("$value", JsonSerializer.Serialize(value)));
+
+    internal void WriteProfileSwitch(Preferences prefs, string key, ProfileLibrary profiles) =>
+        Run("INSERT OR REPLACE INTO state VALUES ('preferences',$prefs),($key,$profiles)",
+            ("$prefs", JsonSerializer.Serialize(prefs)), ("$key", key), ("$profiles", JsonSerializer.Serialize(profiles)));
 
     internal void WriteRenamedShelf(string[] paths, List<Favorite> favorites) =>
         Run("INSERT OR REPLACE INTO state VALUES ('file-shelf',$paths),('favorites',$favorites)",

@@ -11,6 +11,7 @@ internal enum Page { Home, Player, Timer, Notes, Audio, Files, Buffer, Studio, D
 internal sealed partial class IslandWindow : Window
 {
     private readonly Store store;
+    internal UpdateCheck Updates { get; }
     private readonly Countdown countdown;
     private readonly MediaService media;
     private readonly AudioService audio;
@@ -47,7 +48,8 @@ internal sealed partial class IslandWindow : Window
     public IslandWindow(Store store, Countdown countdown, MediaService media, AudioService audio, SystemService system, Extras extras)
     {
         (this.store, this.countdown, this.media, this.audio, this.system, this.extras) = (store, countdown, media, audio, system, extras);
-        prefs = store.Read<Preferences>("preferences") ?? new();
+        Updates = new UpdateCheck(store);
+        prefs = store.Read<Preferences>("preferences") ?? IslandProfiles.Minimal();
         if (!prefs.UpdatedCorners)
         {
             if (prefs.CapsuleRadius == 21) prefs.CapsuleRadius = 10;
@@ -142,6 +144,7 @@ internal sealed partial class IslandWindow : Window
         _ = media.Start();
         countdown.ResumeAfterLaunch();
         maintenance.Start();
+        Updates.Start();
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
         Render(animate: false);
@@ -160,7 +163,11 @@ internal sealed partial class IslandWindow : Window
     private void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => Render(animate: false));
     private void PowerChanged(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(() => countdown.ResumeAfterLaunch());
+        if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(() =>
+        {
+            countdown.ResumeAfterLaunch();
+            Updates.Start();
+        });
     }
 
     private nint WndProc(nint handle, int message, nint w, nint l, ref bool handled)
@@ -200,6 +207,7 @@ internal sealed partial class IslandWindow : Window
     {
         if (stopping) return;
         stopping = true;
+        Updates.Dispose();
         share?.Dispose();
         receiving?.Cancel();
         flushDraft?.Invoke();
@@ -455,6 +463,11 @@ internal sealed partial class IslandWindow : Window
     private void ApplySettings()
     {
         store.Write("preferences", prefs);
+        RefreshSettings();
+    }
+
+    private void RefreshSettings()
+    {
         extras.SetWeatherPlace(prefs.WeatherPlace);
         ApplyStyle();
         if (prefs.DoNotDisturb)

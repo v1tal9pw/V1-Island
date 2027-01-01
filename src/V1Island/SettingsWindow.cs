@@ -1,4 +1,5 @@
 using System.Windows.Automation;
+using System.Windows.Data;
 using System.Windows.Interop;
 
 namespace V1Island;
@@ -16,12 +17,12 @@ internal sealed partial class SettingsWindow : Window
     private readonly StackPanel menu = Ui.Stack();
     private readonly DispatcherTimer pending = new() { Interval = TimeSpan.FromMilliseconds(220) };
     internal static readonly string[] Sections = ["Основные", "Внешний вид", "Анимации", "Уведомления", "Виджеты", "Звук", "Горячие клавиши",
-        "Мониторы", "Производительность", "О приложении"];
+        "Мониторы", "Производительность", "О приложении", "Конфиги"];
 
     // Keep ID 3 for existing settings.3 shortcuts, but omit it from both navigation menus.
     private static readonly string[] SectionGlyphs = [Glyph.Settings, "\uE790", "\uE916", "\uE7F4", Glyph.Grid,
-        Glyph.Volume, Glyph.Keyboard, Glyph.Monitor, "\uE9D9", "\uE946"];
-    private static readonly int[] VisibleSections = [0, 1, 2, 4, 5, 6, 7, 8, 9];
+        Glyph.Volume, Glyph.Keyboard, Glyph.Monitor, "\uE9D9", "\uE946", "\uE8B7"];
+    private static readonly int[] VisibleSections = [0, 10, 1, 2, 4, 5, 6, 7, 8, 9];
 
     internal SettingsWindow(Preferences prefs, Extras extras, Action apply, IslandWindow island)
     {
@@ -70,6 +71,9 @@ internal sealed partial class SettingsWindow : Window
         compactMenu.Margin = new Thickness(0, 0, 0, 10);
         DockPanel.SetDock(compactMenu, Dock.Top);
         main.Children.Add(compactMenu);
+        var update = UpdateBanner();
+        DockPanel.SetDock(update, Dock.Top);
+        main.Children.Add(update);
         DockPanel.SetDock(preview, Dock.Top);
         main.Children.Add(preview);
         main.Children.Add(scroller);
@@ -147,6 +151,7 @@ internal sealed partial class SettingsWindow : Window
             6 => Hotkeys(),
             7 => Monitors(),
             8 => Performance(),
+            10 => Profiles(),
             _ => About()
         };
         if (scroller.Content is FrameworkElement section) section.VerticalAlignment = VerticalAlignment.Top;
@@ -446,8 +451,35 @@ internal sealed partial class SettingsWindow : Window
         Toggle("Мониторинг компьютера", prefs.Hardware, v => prefs.Hardware = v),
         Paragraph("Датчики и сетевые счётчики обновляются, пока большой панели нужен виджет мониторинга.")));
 
-    private static UIElement About()
+    private Border UpdateBanner()
     {
+        var title = Ui.Text("", 13, true);
+        title.TextWrapping = TextWrapping.Wrap;
+        title.SetBinding(TextBlock.TextProperty, new Binding(nameof(UpdateCheck.Caption)) { Source = island.Updates });
+        var open = Ui.Button("Открыть на GitHub", () =>
+        {
+            const string url = UpdateCheck.Releases + "/latest";
+            try { using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            { MessageBox.Show(this, $"Откройте страницу выпуска в браузере\n{url}", "V1 Island"); }
+        });
+        var row = new DockPanel();
+        var dot = island.UpdateDot().WithMargin(new Thickness(0, 0, 8, 0));
+        DockPanel.SetDock(open, Dock.Right);
+        row.Children.Add(open);
+        row.Children.Add(dot);
+        row.Children.Add(title);
+        var banner = Ui.Card(row, true);
+        banner.SetResourceReference(Border.BackgroundProperty, "CardFill");
+        banner.SetResourceReference(Border.BorderBrushProperty, "Line");
+        banner.SetBinding(VisibilityProperty, new Binding(nameof(UpdateCheck.Indicator)) { Source = island.Updates });
+        return banner;
+    }
+
+    private UIElement About()
+    {
+        var update = Paragraph("");
+        update.SetBinding(TextBlock.TextProperty, new Binding(nameof(UpdateCheck.Status)) { Source = island.Updates });
         const string url = "https://www.donationalerts.com/r/v1tal99";
         var status = Paragraph("");
         status.Visibility = Visibility.Collapsed;
@@ -468,7 +500,8 @@ internal sealed partial class SettingsWindow : Window
         support.HorizontalAlignment = HorizontalAlignment.Left;
         Ui.Primary(support);
         return Ui.Stack(
-            Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.1.10", 18, true),
+            Ui.Card(Ui.Stack(Ui.Text("V1 Island  1.1.12", 18, true),
+                update, Paragraph("Проверяем новые выпуски на GitHub раз в четыре часа. Установка вручную."),
                 Paragraph("Динамический остров для Windows 10 и 11. Музыка, время, заметки и управление звуком."),
                 Paragraph("Escape сворачивает остров. Колесо над капсулой регулирует звук."))),
             Ui.Card(Ui.Stack(Ui.Text("Поддержать проект", 15, true),

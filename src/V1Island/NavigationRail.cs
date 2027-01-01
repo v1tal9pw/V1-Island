@@ -151,10 +151,35 @@ internal sealed partial class IslandWindow
             title.Foreground = Ui.AccentInk;
             if (page == Page.Sleep) title.Text = "☾  Таймер сна";
         }
-        Add(Ui.Button("Настройки",OpenSettings,Glyph.Settings),cell);
+        Add(SettingsButton(),cell);
         Add(Ui.Button("Свернуть",Collapse,Glyph.Close),cell);
         group.Children.Add(row);
         rail.Child = new Viewbox { Child = group, StretchDirection = StretchDirection.DownOnly,
             Margin = new Thickness(6,3,6,3), LayoutTransform = new ScaleTransform(zoom,zoom) };
+    }
+    private Button SettingsButton()
+    {
+        var button = Ui.Button("Настройки", OpenSettings, Glyph.Settings);
+        var icon = (TextBlock)button.Content;
+        button.Content = null;
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        var dot = UpdateDot();
+        dot.HorizontalAlignment = HorizontalAlignment.Right;
+        dot.VerticalAlignment = VerticalAlignment.Top;
+        button.Content = new Grid { Width = 22, Height = 22, Children = { icon, dot } };
+        return button;
+    }
+
+    internal Border UpdateDot()
+    {
+        var dot = new Border
+        {
+            Width = 9, Height = 9, CornerRadius = new CornerRadius(5),
+            Background = Ui.Solid(255, 249, 57, 68), IsHitTestVisible = false,
+            BorderThickness = new Thickness(1)
+        };
+        dot.SetResourceReference(Border.BorderBrushProperty, "CardFill");
+        dot.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(UpdateCheck.Indicator)) { Source = Updates });
+        return dot;
     }
 }

@@ -66,10 +66,11 @@ public partial class App : Application
         menu.Items.Add("Снимок области", null, (_, _) => island.Screenshot());
         menu.Items.Add("Таймер сна", null, (_, _) => island.Open(Page.Sleep));
         menu.Items.Add("Нагрузка ПК", null, (_, _) => island.Open(Page.Performance));
-        menu.Items.Add("Настройки", null, (_, _) => island.OpenSettings());
+        var settings = menu.Items.Add("Настройки", null, (_, _) => island.OpenSettings());
         var quiet = menu.Items.Add("Не беспокоить", null, (_, _) => island.ToggleDoNotDisturb());
         menu.Opening += (_, _) =>
         {
+            settings.Text = island.Updates.Indicator == Visibility.Visible ? "Настройки · Доступно обновление" : "Настройки";
             quiet.Text = island.QuietMode ? "Включить уведомления" : "Не беспокоить";
             menu.BackColor = TrayTheme.ColorFor("PopupFill");
             menu.ForeColor = TrayTheme.ColorFor("Ink");

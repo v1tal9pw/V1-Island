@@ -10,6 +10,7 @@ internal sealed partial class IslandWindow
     {
         (store, countdown, media, audio, system, extras, prefs) =
             (source.store, source.countdown, source.media, source.audio, source.system, source.extras, source.prefs);
+        Updates = source.Updates;
         Title = "Предпросмотр V1 Island";
         SetResourceReference(ForegroundProperty,"Ink");
         WindowStyle = WindowStyle.None;

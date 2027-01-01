@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-    <Package Name="V1 Island" Manufacturer="V1 Island" Language="1049" Version="1.1.10" Scope="perUser"
+    <Package Name="V1 Island" Manufacturer="V1 Island" Language="1049" Version="1.1.12" Scope="perUser"
              UpgradeCode="b6d84fb3-a55f-448e-98bf-a3fa7f54e594">
         <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия V1 Island." AllowSameVersionUpgrades="yes"/>
         <Launch Condition="Installed OR (WINDOWSBUILD &gt;= 17763)" Message="Требуется Windows 10 версии 1809 или новее."/>
+        <CustomAction Id="LaunchIsland" FileRef="AppExe" ExeCommand="--show" Execute="immediate" Return="asyncNoWait"/>
+        <InstallExecuteSequence>
+            <Custom Action="LaunchIsland" After="InstallFinalize"
+                    Condition="NOT Installed AND NOT REMOVE AND UILevel &gt;= 3"/>
+        </InstallExecuteSequence>
         <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
         <Property Id="ARPNOMODIFY" Value="1"/>
         <Property Id="INSTALLFOLDER" Secure="yes">

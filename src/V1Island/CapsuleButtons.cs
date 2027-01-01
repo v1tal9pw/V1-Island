@@ -81,12 +81,8 @@ internal sealed partial class IslandWindow
     private Button CapsuleButton(CapsuleItem item)
     {
         var button = item.Quick is { } quick ? QuickButton(quick) :
-            Ui.Button(item.Label, () =>
-            {
-                if (item.Destination is { } target) Open(target);
-                else OpenSettings();
-            });
-        if (item.Quick != QuickAction.Microphone)
+            item.Destination is { } target ? Ui.Button(item.Label, () => Open(target)) : SettingsButton();
+        if (item.Quick != QuickAction.Microphone && (item.Quick != null || item.Destination != null))
         {
             button.Content = Ui.Icon(item.Icon);
             button.ToolTip = item.Quick == QuickAction.Quiet && prefs.DoNotDisturb ? "Включить уведомления" : item.Label;

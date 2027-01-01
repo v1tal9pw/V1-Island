@@ -32,6 +32,22 @@ foreach($arch in $Targets){
     }
     $template=$db.SummaryInformation(0).Property(7)
     if($template.Split(';')[0] -ne $templates[$arch]){throw "Template $template"}
+    $view = $db.OpenView("SELECT Source, Target, Type FROM CustomAction WHERE Action='LaunchIsland'")
+    $view.Execute()
+    $launch = $view.Fetch()
+    if (!$launch -or $launch.StringData(1) -ne 'AppExe' -or $launch.StringData(2) -ne '--show' -or $launch.IntegerData(3) -ne 210) {
+        throw 'Missing asynchronous application launch'
+    }
+    $view = $db.OpenView("SELECT Action, Condition, Sequence FROM InstallExecuteSequence WHERE Action='InstallFinalize' OR Action='LaunchIsland'")
+    $view.Execute()
+    $sequence = @{}
+    while ($row = $view.Fetch()) {
+        $sequence[$row.StringData(1)] = $row.IntegerData(3)
+        if ($row.StringData(1) -eq 'LaunchIsland' -and $row.StringData(2) -ne 'NOT Installed AND NOT REMOVE AND UILevel >= 3') {
+            throw 'Unexpected launch condition'
+        }
+    }
+    if ($sequence.Count -ne 2 -or $sequence.LaunchIsland -le $sequence.InstallFinalize) { throw 'Incorrect launch sequence' }
     $view=$db.OpenView('SELECT * FROM LaunchCondition')
     $view.Execute()
     $condition = while($row=$view.Fetch()){ $row.StringData(1) }
