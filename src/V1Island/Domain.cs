@@ -175,12 +175,11 @@ internal sealed class Store : IDisposable
         return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<T>(json) : default;
     }
 
-    internal void Write<T>(string key, T value) => Run("INSERT INTO state VALUES ($key,$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    internal void Write<T>(string key, T value) => Run("INSERT OR REPLACE INTO state VALUES ($key,$value)",
         ("$key", key), ("$value", JsonSerializer.Serialize(value)));
 
     internal void WriteRenamedShelf(string[] paths, List<Favorite> favorites) =>
-        Run("INSERT INTO state VALUES ('file-shelf',$paths),('favorites',$favorites) " +
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        Run("INSERT OR REPLACE INTO state VALUES ('file-shelf',$paths),('favorites',$favorites)",
             ("$paths", JsonSerializer.Serialize(paths)), ("$favorites", JsonSerializer.Serialize(favorites)));
 
     internal List<Note> Notes()

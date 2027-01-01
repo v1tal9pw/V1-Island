@@ -3,13 +3,25 @@
 [![Всего скачиваний](https://img.shields.io/github/downloads/v1tal9pw/V1-Island/total?style=for-the-badge&color=2ea44f)](https://github.com/v1tal9pw/V1-Island/releases)
 [![Последняя версия](https://img.shields.io/github/v/release/v1tal9pw/V1-Island?style=for-the-badge&color=0078D4)](https://github.com/v1tal9pw/V1-Island/releases/latest)
 [![Звёзды](https://img.shields.io/github/stars/v1tal9pw/V1-Island?style=for-the-badge&color=gold)](https://github.com/v1tal9pw/V1-Island/stargazers)
-![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?style=for-the-badge)
+![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=for-the-badge)
 
-**Бесплатная панель для Windows 11 x64 у верхнего края экрана.** Подведите курсор к центру верхней кромки, чтобы переключить трек, выключить микрофон или забрать файлы с полки. Нажмите на капсулу, чтобы открыть главную страницу. В покое остров скрыт.
+**Бесплатная панель для Windows 10 и 11 у верхнего края экрана.** Подведите курсор к центру верхней кромки, чтобы переключить трек, выключить микрофон или забрать файлы с полки. Нажмите на капсулу, чтобы открыть главную страницу. В покое остров скрыт.
 
-[Скачать установщик MSI](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-Setup-win-x64.msi) · [Скачать portable ZIP](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-portable-win-x64.zip) · [Все выпуски](https://github.com/v1tal9pw/V1-Island/releases) · [Журнал изменений](CHANGELOG.md)
+[MSI для x64](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-Setup-win-x64.msi) · [Portable ZIP для x64](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-portable-win-x64.zip) · [Все выпуски](https://github.com/v1tal9pw/V1-Island/releases) · [Журнал изменений](CHANGELOG.md)
 
 <p align="center"><img src="docs/screenshots/compact.png" width="440" alt="Компактный плеер с кнопками управления и полкой файлов"></p>
+
+## Выбор сборки с версии 1.1.10
+
+Минимальная версия — Windows 10 1809 (сборка 17763). Версию можно посмотреть через `winver`. В разделе **Параметры → Система → О системе → Тип системы** найдите разрядность Windows и тип процессора.
+
+| Система | Загрузка |
+| --- | --- |
+| Windows 10 или 11, 64-разрядная, Intel или AMD | [MSI](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-Setup-win-x64.msi) · [ZIP](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-portable-win-x64.zip) |
+| Windows 10, 32-разрядная | [MSI](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-Setup-win-x86.msi) · [ZIP](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-portable-win-x86.zip) |
+| Windows на процессоре ARM64 | [MSI](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-Setup-win-arm64.msi) · [ZIP](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-portable-win-arm64.zip) |
+
+Среда .NET входит в комплект. Для обновления portable распакуйте архив в прежнюю папку после выхода из программы. Папка `data` хранит ваши данные.
 
 ## [1.1.9 — локальная комната](https://github.com/v1tal9pw/V1-Island/releases/tag/v1.1.9)
 
@@ -177,14 +189,16 @@
 
 ## Сборка
 
-Для сборки под Windows x64 нужны .NET 10 SDK и WiX CLI 5.0.2 для MSI. Решение WPF находится в `V1Island.sln`. Закройте приложение, если оно запущено из `artifacts\portable`.
+Для сборки в Windows нужны .NET 10 SDK и WiX CLI 5.0.2 для MSI. Решение WPF находится в `V1Island.sln`. Закройте приложение, если оно запущено из `artifacts\portable`.
 
 ```powershell
 dotnet tool install --global wix --version 5.0.2
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Скрипт создаёт EXE, portable ZIP и MSI в `artifacts`. Добавьте `-SkipInstaller`, если нужны только EXE и ZIP. Пути к инструментам можно указать через `-DotNet` и `-Wix`. Для изолированного запуска задайте временную папку в `V1ISLAND_DATA_DIR`.
+Скрипт создаёт EXE, portable ZIP и MSI в `artifacts` для каждой архитектуры. Для одной сборки укажите `-Architecture x64`, `-Architecture x86` или `-Architecture arm64`. Папки EXE — `portable` (x64), `portable-x86` и `portable-arm64`. Добавьте `-SkipInstaller`, если нужны только EXE и ZIP. Пути к инструментам можно указать через `-DotNet` и `-Wix`. Для изолированного запуска задайте временную папку в `V1ISLAND_DATA_DIR`.
+
+После полной сборки запустите `powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\VerifyPackages.ps1`. Скрипт проверяет архитектуру EXE, состав пакетов, соответствие EXE в ZIP, версию и ограничение Windows в MSI.
 
 [Протокол проверок](TEST_REPORT.md) · [Описание интерфейса](DESIGN_SPEC.md) · [История версий](CHANGELOG.md)
 

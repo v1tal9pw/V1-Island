@@ -1,9 +1,9 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 
 namespace V1Island;
 
-// Windows 11 AudioPolicyConfig, 21H2+ ABI. Keep the private WinRT interface
+// Windows 10 and 11 expose different AudioPolicyConfig IIDs. Keep the private WinRT interface
 // isolated so an unsupported Windows build can still use the ordinary mixer.
 internal sealed class AppAudioRouting : IDisposable
 {
@@ -39,7 +39,9 @@ internal sealed class AppAudioRouting : IDisposable
             var name = HString("Windows.Media.Internal.AudioPolicyConfig");
             try
             {
-                Guid iid = new("ab3d4648-e242-459f-b02f-541c70306324");
+                Guid iid = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+                    ? new("ab3d4648-e242-459f-b02f-541c70306324")
+                    : new("2a59116d-6c4f-45e0-a74f-707e3fef9258");
                 Marshal.ThrowExceptionForHR(RoGetActivationFactory(name, iid, out factory));
             }
             finally { WindowsDeleteString(name); }
