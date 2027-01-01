@@ -1,5 +1,10 @@
 # V1 Island
 
+[![Всего скачиваний](https://img.shields.io/github/downloads/v1tal9pw/V1-Island/total?style=for-the-badge&color=2ea44f)](https://github.com/v1tal9pw/V1-Island/releases)
+[![Последняя версия](https://img.shields.io/github/v/release/v1tal9pw/V1-Island?style=for-the-badge&color=0078D4)](https://github.com/v1tal9pw/V1-Island/releases/latest)
+[![Звёзды](https://img.shields.io/github/stars/v1tal9pw/V1-Island?style=for-the-badge&color=gold)](https://github.com/v1tal9pw/V1-Island/stargazers)
+![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?style=for-the-badge)
+
 **Бесплатная панель для Windows 11 x64 у верхнего края экрана.** Подведите курсор к центру верхней кромки, чтобы переключить трек, выключить микрофон или забрать файлы с полки. Нажмите на капсулу, чтобы открыть главную страницу. В покое остров скрыт.
 
 [Скачать установщик MSI](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-Setup-win-x64.msi) · [Скачать portable ZIP](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-portable-win-x64.zip) · [Все выпуски](https://github.com/v1tal9pw/V1-Island/releases) · [Журнал изменений](CHANGELOG.md)
