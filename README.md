@@ -1,11 +1,15 @@
-# V1 Island
+# V1 Island — Dynamic Island for Windows 10 and 11
 
 [![Всего скачиваний](https://img.shields.io/github/downloads/v1tal9pw/V1-Island/total?style=for-the-badge&color=2ea44f)](https://github.com/v1tal9pw/V1-Island/releases)
 [![Последняя версия](https://img.shields.io/github/v/release/v1tal9pw/V1-Island?style=for-the-badge&color=0078D4)](https://github.com/v1tal9pw/V1-Island/releases/latest)
 [![Звёзды](https://img.shields.io/github/stars/v1tal9pw/V1-Island?style=for-the-badge&color=gold)](https://github.com/v1tal9pw/V1-Island/stargazers)
 ![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=for-the-badge)
 
-**V1 Island** — бесплатная панель у верхнего края экрана для Windows 10 и 11. В покое она скрыта. Подведите курсор к центру верхней кромки, чтобы переключить трек или изменить громкость колёсиком. Нажмите на капсулу, чтобы открыть панель.
+**V1 Island** — бесплатный динамический остров для Windows 10 и Windows 11. В одной панели у верхнего края экрана собраны мини-плеер, микшер громкости, уведомления, таймер и полка для файлов.
+
+Подведите курсор к центру верхней кромки, чтобы переключить трек или изменить громкость колёсиком. Нажмите на капсулу, чтобы открыть виджеты. Когда вы уберёте курсор, остров скроется.
+
+**English** · V1 Island brings a Dynamic Island-style desktop widget to Windows. Control music, adjust volume per app, see notifications and share files with your phone via QR code. [Download the installer or portable ZIP](https://github.com/v1tal9pw/V1-Island/releases/latest).
 
 **[Скачать для x64 · MSI](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-Setup-win-x64.msi)** · [Portable ZIP](https://github.com/v1tal9pw/V1-Island/releases/latest/download/V1Island-portable-win-x64.zip) · [x86 и ARM64](#скачать) · [Журнал изменений](CHANGELOG.md)
 
